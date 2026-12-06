@@ -1,0 +1,6 @@
+build/
+__pycache__/
+*.pyc
+**/nbproject/private/
+dist/
+**/nbproject/Makefile-local-*.mk
