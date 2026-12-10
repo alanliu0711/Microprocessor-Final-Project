@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PIC18F4520音高量測</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #edf2f4; color: #20333c; font: 16px system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 36px 18px; }
+  h1 { margin: 0 0 16px; font-size: clamp(22px, 5vw, 32px); }
+  .controls, .stats { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  button { border: 0; border-radius: 6px; padding: 9px 14px; background: #006c64; color: white; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  #status { margin: 12px 0; color: #415766; min-height: 24px; }
+  section { background: white; border: 1px solid #bbcbd2; border-radius: 10px; overflow: hidden; }
+  .stats { padding: 12px 16px; gap: 10px 24px; }
+  #wave-display { border-top: 1px solid #d5e0e5; }
+  #wave-display summary { padding: 12px 16px; cursor: pointer; }
+  output { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .level { padding: 12px 16px 0; }
+  .level label, .level-scale { display: flex; justify-content: space-between; gap: 12px; }
+  .level meter { display: block; width: 100%; height: 17px; margin: 4px 0 2px; }
+  .level-scale { color: #415766; font-size: 12px; }
+  svg { display: block; width: 100%; }
+  #pitch-chart { border-top: 1px solid #d5e0e5; }
+  #pitch-chart text { fill: #415766; font-size: 14px; }
+  #pitch-grid { fill: none; stroke: #d5e0e5; }
+  #pitch-now { stroke: #006c64; stroke-width: 1.5; }
+  #pitch-trace { fill: none; stroke: #00786c; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  #grid { fill: #415766; font-size: 14px; }
+  #grid line { stroke: #d5e0e5; stroke-width: 1; }
+  #wave { fill: none; stroke: #00786c; stroke-width: 2; stroke-linejoin: round; }
+  .note { margin: 0; padding: 0 16px 12px; color: #415766; font-size: 14px; }
+</style>
+<main>
+  <h1>PIC18F4520音高量測</h1>
+  <div class="controls">
+    <button id="connection" type="button">連接USB轉TTL</button>
+  </div>
+  <p id="status" role="status">請選擇USB轉TTL的COM埠。</p>
+  <section aria-label="量測結果">
+    <div class="stats">
+      <span>音高／狀態 <output id="pitch">—</output></span>
+    </div>
+    <svg id="pitch-chart" viewBox="0 0 800 250" role="img" aria-labelledby="pitch-chart-title">
+      <title id="pitch-chart-title">最近4秒的音高。現在位於中央。</title>
+      <rect x="420" y="40" width="356" height="168" fill="#f5f8f9"/>
+      <path id="pitch-grid" d="M64 40H776 M64 82H776 M64 124H776 M64 166H776 M64 208H776 M64 40V208 M242 40V208 M598 40V208 M776 40V208"/>
+      <line id="pitch-now" x1="420" x2="420" y1="40" y2="208"/>
+      <text x="64" y="22">頻率（Hz）</text>
+      <g text-anchor="end">
+        <text x="56" y="45">2400</text>
+        <text x="56" y="87">1800</text>
+        <text x="56" y="129">1200</text>
+        <text x="56" y="171">600</text>
+        <text x="56" y="213">0</text>
+      </g>
+      <g text-anchor="middle">
+        <text x="64" y="233">−4秒</text>
+        <text x="242" y="233">−2秒</text>
+        <text x="420" y="233">現在</text>
+        <text x="598" y="233">+2秒</text>
+        <text x="776" y="233">+4秒</text>
+      </g>
+      <path id="pitch-trace" d=""/>
+    </svg>
+    <details id="wave-display" hidden>
+      <summary>偵錯波形</summary>
+      <div class="stats">
+        <span>ADC範圍 <output id="range">—</output></span>
+        <span>訊號強度（峰對峰） <output id="amplitude">—</output></span>
+        <label><input type="checkbox" id="zoom"> 自動放大波形</label>
+      </div>
+      <div class="level">
+        <label for="level-meter">相對音量 <output id="level-value">—</output></label>
+        <meter id="level-meter" min="-60" max="0" value="-60"></meter>
+        <div class="level-scale" aria-hidden="true"><span>−60</span><span>−30</span><span>0 dBFS</span></div>
+      </div>
+      <svg viewBox="0 0 800 350" role="img" aria-label="ADC取樣波形圖">
+        <g id="grid"></g>
+        <polyline id="wave"></polyline>
+      </svg>
+      <p class="note">每張波形包含256筆ADC取樣。</p>
+    </details>
+  </section>
+</main>
+<script>
+  'use strict';
+  const connection = document.querySelector('#connection');
+  const status = document.querySelector('#status');
+  const zoom = document.querySelector('#zoom');
+  const waveDisplay = document.querySelector('#wave-display');
+  const pitchOutput = document.querySelector('#pitch');
+  const rangeOutput = document.querySelector('#range');
+  const amplitudeOutput = document.querySelector('#amplitude');
+  const pitchTrace = document.querySelector('#pitch-trace');
+  const levelMeter = document.querySelector('#level-meter');
+  const levelOutput = document.querySelector('#level-value');
+  const grid = document.querySelector('#grid');
+  const wave = document.querySelector('#wave');
+  let reader = null;
+  let samples = [];
+  let hasMeasurement = false;
+  const historyMs=4000;
+  const maxPitchGapMs=750;
+  let pitchHistory=[];
+  let pitchGap=true;
+  let pitchTimer=null;
+
+  function showAdcRange(low, high) {
+    rangeOutput.value = `${low}–${high}`;
+    amplitudeOutput.value = String(high - low);
+  }
+
+  function drawPitch(now){
+    const cutoff=now-historyMs;
+    let expired=0;
+    while(expired<pitchHistory.length&&pitchHistory[expired].at<cutoff)expired++;
+    if(expired)pitchHistory.splice(0,expired);
+
+    let path='';
+    let previous;
+    for(const point of pitchHistory){
+      const x=(420-(now-point.at)*356/historyMs).toFixed(1);
+      const y=(208-point.hz*168/2400).toFixed(1);
+      if(!previous||point.gap||point.at-previous.at>maxPitchGapMs){
+        path+=`M${x},${y}h0.01`;
+      }else{
+        path+=`L${x},${y}`;
+      }
+      previous=point;
+    }
+    if(path!==pitchTrace.getAttribute('d'))pitchTrace.setAttribute('d',path);
+  }
+
+  function draw() {
+    const low = samples.length ? Math.min(...samples) : 0;
+    const high = samples.length ? Math.max(...samples) : 1023;
+    const axisLow = zoom.checked ? Math.max(0, low - 16) : 0;
+    const axisHigh = zoom.checked ? Math.min(1023, high + 16) : 1023;
+    const x = index => 64 + index * 712 / 256;
+    const y = value => 304 - (value - axisLow) * 276 / (axisHigh - axisLow);
+    let markup = '<text x="64" y="19">ADC數值</text>';
+    for (let i = 0; i <= 4; i++) {
+      const value = Math.round(axisLow + i * (axisHigh - axisLow) / 4);
+      const yPos = y(value);
+      const xPos = x(i * 64);
+      markup += `<line x1="64" x2="776" y1="${yPos}" y2="${yPos}"/>`;
+      markup += `<text x="56" y="${yPos + 5}" text-anchor="end">${value}</text>`;
+      markup += `<line x1="${xPos}" x2="${xPos}" y1="28" y2="304"/>`;
+      markup += `<text x="${xPos}" y="329" text-anchor="middle">${i * 64}${i === 4 ? '取樣點' : ''}</text>`;
+    }
+    grid.innerHTML = markup;
+    wave.setAttribute('points', samples.map((value, i) => `${x(i)},${y(value)}`).join(' '));
+    if (!hasMeasurement && samples.length) showAdcRange(low, high);
+  }
+
+  function updateLevel() {
+    const mean = samples.length ? samples.reduce((sum, value) => sum + value, 0) / samples.length : 0;
+    const rms = samples.length ? Math.sqrt(samples.reduce((sum, value) => sum + (value - mean) ** 2, 0) / samples.length) : 0;
+    const db = rms ? 20 * Math.log10(rms / 512) : -Infinity;
+    levelMeter.value = Math.max(-60, db);
+    levelOutput.value = !samples.length ? '—' : db <= -60 ? '≤ −60 dBFS' : `${db.toFixed(1)} dBFS`;
+  }
+
+  function drawDebugWave(){
+    if(waveDisplay.open&&samples.length){
+      draw();
+      updateLevel();
+    }
+  }
+
+  function acceptLine(line) {
+    const measurement = /^(\d+ Hz|SILENT|CLIP|NO_PITCH)  ADC=(\d+)-(\d+)$/.exec(line);
+    if (measurement) {
+      hasMeasurement = true;
+      pitchOutput.value = measurement[1];
+      showAdcRange(Number(measurement[2]), Number(measurement[3]));
+      const hz=Number.parseInt(measurement[1],10);
+      if(hz>0&&hz<=2400){
+        pitchHistory.push({at:performance.now(),hz,gap:pitchGap});
+        pitchGap=false;
+      }else{
+        pitchGap=true;
+      }
+      status.textContent = '正在接收PIC資料';
+      return;
+    }
+    if (/^W2:(?:[A-P][A-Za-z0-9+/]){256}$/.test(line)) {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      samples = Array.from(line.slice(3).match(/../g), pair =>
+        (alphabet.indexOf(pair[0]) << 6) | alphabet.indexOf(pair[1]));
+    } else if (/^W:(?:[0-3][0-9A-F]{2}){256}$/.test(line)) {
+      samples = Array.from(line.slice(2).match(/.../g), value => Number.parseInt(value, 16));
+    } else {
+      return;
+    }
+    status.textContent = '正在接收PIC資料';
+    waveDisplay.hidden=false;
+    drawDebugWave();
+  }
+
+  connection.addEventListener('click', async () => {
+    connection.disabled = true;
+    if (reader) {
+      await reader.cancel().catch(() => {});
+      return;
+    }
+
+    let port;
+    let opened = false;
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 57600 });
+      opened = true;
+      reader = port.readable.getReader();
+      samples = [];
+      hasMeasurement = false;
+      pitchHistory=[];
+      pitchGap=true;
+      pitchTrace.setAttribute('d','');
+      pitchTimer=setInterval(()=>drawPitch(performance.now()),50);
+      pitchOutput.value = '—';
+      rangeOutput.value = '—';
+      amplitudeOutput.value = '—';
+      waveDisplay.hidden=true;
+      waveDisplay.open=false;
+      wave.setAttribute('points', '');
+      updateLevel();
+      connection.textContent = '中斷連線';
+      connection.disabled = false;
+      status.textContent = '已連接，等待PIC傳送量測資料。';
+      const decoder = new TextDecoder();
+      let pending = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        pending += decoder.decode(value, { stream: true });
+        const lines = pending.split('\n');
+        pending = lines.pop();
+        for (const line of lines) acceptLine(line.trim());
+        if (pending.length > 1024) pending = '';
+      }
+      status.textContent = '已中斷連線，保留最後的量測資料。';
+    } catch (error) {
+      status.textContent = error.name === 'NotFoundError'
+        ? '尚未選擇COM埠。'
+        : '連線失敗或已拔除。確認COM埠沒有被其他序列埠終端佔用。';
+    } finally {
+      if(pitchTimer!==null){
+        clearInterval(pitchTimer);
+        pitchTimer=null;
+        drawPitch(performance.now());
+      }
+      reader?.releaseLock();
+      reader = null;
+      if (opened) await port.close().catch(() => {});
+      connection.textContent = '連接USB轉TTL';
+      connection.disabled = false;
+    }
+  });
+
+  zoom.addEventListener('change', draw);
+  waveDisplay.addEventListener('toggle',drawDebugWave);
+  if (!('serial' in navigator)) {
+    connection.disabled = true;
+    status.textContent = '請用電腦版Chrome或Edge開啟此頁。';
+  }
+</script>
+</html>
