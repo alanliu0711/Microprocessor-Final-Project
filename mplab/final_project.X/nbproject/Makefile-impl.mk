@@ -24,7 +24,7 @@ CLEAN_SUBPROJECTS=${CLEAN_SUBPROJECTS_${SUBPROJECTS}}
 
 
 # Project Name
-PROJECTNAME=Controller.X
+PROJECTNAME=final_project.X
 
 # Active Configuration
 DEFAULTCONF=default
