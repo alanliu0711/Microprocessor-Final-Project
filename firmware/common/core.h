@@ -1,15 +1,16 @@
 #ifndef CORE_H
 #define CORE_H
 #include <stdint.h>
+#include "config.h"
 #define FRAME_SIZE 7u
 #define CMD_PLAY 1u
 #define CMD_STOP 2u
 #define MSG_DONE 0x81u
 #define MSG_ERROR 0xE0u
-#define SAMPLE_COUNT 256u
-#define SAMPLE_HZ 8000u
-#define NOTE_MIN 72u
-#define NOTE_MAX 96u
+#define SAMPLE_COUNT AUDIO_SAMPLE_COUNT
+#define SAMPLE_HZ AUDIO_SAMPLE_RATE_HZ
+#define NOTE_MIN NOTE_MIN_MIDI
+#define NOTE_MAX NOTE_MAX_MIDI
 typedef struct { uint8_t type, seq, note; uint16_t ms; } Packet;
 typedef struct { uint8_t data[FRAME_SIZE], used; uint16_t last; } Parser;
 typedef struct { uint8_t note; uint16_t ms; } SongNote;

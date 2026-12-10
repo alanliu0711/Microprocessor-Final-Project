@@ -6,10 +6,11 @@ uint16_t pitch_hz10(const uint8_t *s) {
     for(i=0;i<SAMPLE_COUNT;i++) {
         sum+=s[i]; if(s[i]<lo) lo=s[i]; if(s[i]>hi) hi=s[i];
     }
-    if ((uint8_t)(hi-lo)<24u || lo<3u || hi>252u) return 0;
+    if ((uint8_t)(hi-lo)<AUDIO_MIN_AMPLITUDE ||
+        lo<AUDIO_CLIP_LOW || hi>AUDIO_CLIP_HIGH) return 0;
     mean=sum/SAMPLE_COUNT;
     for(i=1;i<SAMPLE_COUNT;i++) {
-        if(s[i]<mean-6u) armed=1;
+        if(s[i]<mean-PITCH_CROSSING_HYSTERESIS) armed=1;
         if(armed && s[i]>=mean && s[i-1]<mean) {
             /* Q8 sample index, linearly interpolate rising midline crossing. */
             crossing=(uint16_t)((i-1u)*256u +
@@ -23,10 +24,11 @@ uint16_t pitch_hz10(const uint8_t *s) {
             prev=crossing; last=crossing; crossings++; armed=0;
         }
     }
-    if(crossings<8u || (uint16_t)(longest-shortest)>longest/5u) return 0;
+    if(crossings<PITCH_MIN_CROSSINGS ||
+       (uint16_t)(longest-shortest)>longest/5u) return 0;
     period=(uint16_t)(last-first);
     if(!period) return 0;
-    sum=(uint16_t)((8000UL*10UL*256UL*(crossings-1u)+period/2u)/period);
+    sum=(uint16_t)((AUDIO_SAMPLE_RATE_HZ*10UL*256UL*(crossings-1u)+period/2u)/period);
     /* A small margin allows direction hints just below/above the supported notes. */
-    return sum>=4900u && sum<=22000u ? sum : 0;
+    return sum>=PITCH_MIN_HZ10 && sum<=PITCH_MAX_HZ10 ? sum : 0;
 }

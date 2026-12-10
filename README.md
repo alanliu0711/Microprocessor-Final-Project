@@ -289,6 +289,7 @@ MIDI/
 
 | 檔案 | 維護時要注意的內容 |
 | --- | --- |
+| `firmware/common/config.h` | 共用時脈、通訊、音域、播放、辨識與遊戲測試參數 |
 | `firmware/common/board.c` | 時脈、UART 設定與中斷接收佇列 |
 | `firmware/common/protocol.c` | 封包編解碼、CRC 與接收同步 |
 | `firmware/common/notes.c` | MIDI 72～96 對應的 0.1 Hz 頻率表 |
@@ -299,7 +300,9 @@ MIDI/
 | `firmware/player/main.c` | Timer／CCP 發聲、停止及完成回報 |
 | `songs/song.h` | 曲目事件與題目數，通常由轉換工具產生 |
 
-目前取樣率常數、Timer2 設定與音高換算分布於數個檔案；若需改取樣率，必須一起修改並重新驗證，不能只改 `SAMPLE_HZ`。
+### 共用設定
+
+`firmware/common/config.h` 集中管理兩份韌體共用的測試與可調參數，包括系統時脈、UART 接收、支援音域、播放時間、ADC 分析門檻與遊戲計分。預設值與原程式相同；修改後必須重新建置 Player 與 Controller，並執行 `test.ps1`。硬體 Timer 暫存器仍須和設定值保持一致，不能只修改取樣率或系統時脈常數。
 
 ## 建置與燒錄
 

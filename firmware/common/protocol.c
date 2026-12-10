@@ -14,7 +14,7 @@ void packet_encode(const Packet *p, uint8_t *o) {
 }
 uint8_t packet_feed(Parser *p, uint8_t b, uint16_t now, Packet *o) {
     uint8_t i;
-    if ((uint16_t)(now-p->last) > 30u) p->used=0;
+    if ((uint16_t)(now-p->last) > UART_FRAME_TIMEOUT_MS) p->used=0;
     p->last=now;
     if (!p->used && b!=0xA5u) return 0;
     p->data[p->used++]=b;

@@ -42,7 +42,8 @@ void main(void) {
             if(p.type!=CMD_PLAY) continue;
             if(active && same(&p,&playing)) continue;
             if(!active && cached && same(&p,&last_done)) { uart_send(&last_done); continue; }
-            if(active || (p.note && !note_hz10(p.note)) || p.ms<40u || p.ms>5000u) {
+            if(active || (p.note && !note_hz10(p.note)) ||
+               p.ms<PLAY_MIN_DURATION_MS || p.ms>PLAY_MAX_DURATION_MS) {
                 error=p; error.type=MSG_ERROR; uart_send(&error); continue;
             }
             playing=p; started=now_ms(); active=1;

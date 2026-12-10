@@ -46,7 +46,7 @@ void main(void) {
         now=now_ms(); has_rx=0; has_pitch=0; hz=0; press=0;
         raw=PORTBbits.RB0;
         if(raw!=last_raw) { last_raw=raw; changed=now; }
-        if(raw!=debounced && (uint16_t)(now-changed)>=30u) {
+        if(raw!=debounced && (uint16_t)(now-changed)>=BUTTON_DEBOUNCE_MS) {
             debounced=raw; if(!raw) press=1;
         }
         /* Process each decoded response before reading another one. */

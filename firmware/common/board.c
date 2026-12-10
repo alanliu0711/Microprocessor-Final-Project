@@ -3,7 +3,7 @@
 #pragma config PWRT=ON, BOREN=ON, BORV=3, WDT=OFF
 #pragma config PBADEN=OFF, MCLRE=ON, LVP=OFF, XINST=OFF, STVREN=ON
 #pragma config CCP2MX=PORTC
-static volatile uint8_t rx_queue[32], rx_head, rx_tail, rx_fault;
+static volatile uint8_t rx_queue[UART_RX_BUFFER_SIZE], rx_head, rx_tail, rx_fault;
 void board_init(void) {
     INTCON=0; PIE1=0; PIE2=0; RCONbits.IPEN=0;
     OSCCON=0x72; /* Internal 8 MHz. */
@@ -13,7 +13,8 @@ void board_init(void) {
     CCP1CON=0; CCP2CON=0; LATC=0; LATD=0;
     TRISCbits.TRISC6=0; TRISCbits.TRISC7=1;
     BAUDCONbits.BRG16=1; TXSTAbits.BRGH=1;
-    SPBRGH=0; SPBRG=207; /* 38461.5 baud, nominal 38400 (+0.16%). */
+    SPBRGH=(uint8_t)(UART_BRG_VALUE>>8);
+    SPBRG=(uint8_t)UART_BRG_VALUE;
     RCSTA=0x90; TXSTA=0x24;
     PIE1bits.RCIE=1;
 }
@@ -23,7 +24,7 @@ void uart_isr(void) {
     while(PIR1bits.RCIF) {
         bad=RCSTAbits.FERR; b=RCREG;
         if(bad) { rx_fault=1; continue; }
-        next=(uint8_t)((rx_head+1u)&31u);
+        next=(uint8_t)((rx_head+1u)&(UART_RX_BUFFER_SIZE-1u));
         if(next==rx_tail) rx_fault=1;
         else { rx_queue[rx_head]=b; rx_head=next; }
     }
@@ -34,7 +35,8 @@ uint8_t uart_read(uint8_t *b) {
         return 0;
     }
     if(rx_head==rx_tail) return 0;
-    *b=rx_queue[rx_tail]; rx_tail=(uint8_t)((rx_tail+1u)&31u); return 1;
+    *b=rx_queue[rx_tail];
+    rx_tail=(uint8_t)((rx_tail+1u)&(UART_RX_BUFFER_SIZE-1u)); return 1;
 }
 void uart_send(const Packet *p) {
     uint8_t frame[FRAME_SIZE],i;

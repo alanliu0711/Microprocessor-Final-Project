@@ -36,28 +36,33 @@ void game_step(Game *g, uint16_t now, uint8_t press, const Packet *rx,
         }
     }
     switch(g->state) {
-    case GAME_SYNC: if(elapsed>500u) fault(g,now); break;
-    case GAME_DEMO: if(elapsed>(uint16_t)(g->song[g->index].ms+1000u)) fault(g,now); break;
+    case GAME_SYNC: if(elapsed>SYNC_TIMEOUT_MS) fault(g,now); break;
+    case GAME_DEMO:
+        if(elapsed>(uint16_t)(g->song[g->index].ms+PLAY_REPLY_GRACE_MS)) fault(g,now);
+        break;
     case GAME_QUIET:
-        if(elapsed>=250u) {
+        if(elapsed>=QUIET_TIME_MS) {
             if(!g->song[g->index].note) { g->index++; next(g,now); }
             else enter(g,GAME_LISTEN,now);
         }
         break;
     case GAME_LISTEN:
-        if(elapsed>=3000u) { g->won=0; enter(g,GAME_FEEDBACK,now); break; }
+        if(elapsed>=ANSWER_TIMEOUT_MS) { g->won=0; enter(g,GAME_FEEDBACK,now); break; }
         if(has_pitch) {
-            target=note_hz10(g->song[g->index].note); margin=target/50u;
+            target=note_hz10(g->song[g->index].note);
+            margin=(uint16_t)(((uint32_t)target*PITCH_TOLERANCE_PERCENT)/100u);
             if(!hz10) { g->hint=NO_TONE; g->matches=0; }
             else if(hz10<target-margin) { g->hint=TOO_LOW; g->matches=0; }
             else if(hz10>target+margin) { g->hint=TOO_HIGH; g->matches=0; }
             else { g->hint=IN_TUNE; g->matches++; }
-            if(g->matches>=5u) {
-                g->score+=10u; g->won=1; enter(g,GAME_FEEDBACK,now);
+            if(g->matches>=REQUIRED_STABLE_WINDOWS) {
+                g->score+=SCORE_PER_NOTE; g->won=1; enter(g,GAME_FEEDBACK,now);
             }
         }
         break;
-    case GAME_FEEDBACK: if(elapsed>=600u) { g->index++; next(g,now); } break;
+    case GAME_FEEDBACK:
+        if(elapsed>=FEEDBACK_TIME_MS) { g->index++; next(g,now); }
+        break;
     default: break;
     }
 }
