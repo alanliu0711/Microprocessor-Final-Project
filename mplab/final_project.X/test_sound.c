@@ -133,88 +133,74 @@ void All_Buzzers_Off(void) {
 }
 
 // === 7 ??????? (? 20ms ???????????????) ===
+// Buttons are active low: RB0 pitch, RB1 tempo, RB2 effect, RC0 pause/stop.
+// A second tap within 300 ms chooses the alternate action. A single tap
+// is committed when that window expires. A hold on RC0 for 2 seconds stops.
 void Scan_All_Buttons(void) {
-    static uint8_t prev_portb = 0x3F; // RB0~RB5 ??? 1 (??)
-    static uint8_t prev_rc0 = 1;      // RC0 ??? 1 (??)
-
-    uint8_t curr_portb = PORTB & 0x3F;
-    uint8_t curr_rc0 = PORTCbits.RC0;
-
-    // ?????? (???: ??? 1???? 0)
-    uint8_t pressed_b = (prev_portb ^ curr_portb) & prev_portb;
-    uint8_t pressed_rc0 = (prev_rc0 == 1 && curr_rc0 == 0) ? 1 : 0;
-
-    prev_portb = curr_portb;
-    prev_rc0 = curr_rc0;
-
-    // 1. ??????? 7 (RC0)??? / ???????
-    if (pressed_rc0) {
-        if (current_state == STATE_PLAY_MUSIC) {
-            current_state = STATE_PAUSED;
-            // ????????? (??? base_notes????????????)
-            INTCONbits.TMR0IE = 0;
-            for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
-                ch_full_period[i] = 0;
-                ch_counter[i] = 0;
-            }
-            LATD |= 0x1F;
-            INTCONbits.TMR0IE = 1;
-        } else if (current_state == STATE_PAUSED) {
-            current_state = STATE_PLAY_MUSIC;
-            // ???????????????????
-            Update_All_Channels_Pitch();
-        }
-        return;
-    }
-
-    // ?????????????
-    if (current_state != STATE_PLAY_MUSIC || pressed_b == 0) return;
-
+    static uint8_t previous = 0x07, stable = 0x07, debounce = 0;
+    static uint8_t pending = 0, tap_age = 0;
+    static uint8_t pause_previous = 1, pause_ticks = 0;
+    static bool pause_held = false;
+    uint8_t raw = PORTB & 0x07;
+    uint8_t pause_now = PORTCbits.RC0;
     bool pitch_changed = false;
 
-    // 2. ????????? RB0 + RB1 -> ????????????
-    if ((curr_portb & 0x03) == 0x00) {
-        transpose_offset = 0;
-        tempo_percent = 100;
-        vibrato_enabled = false;
-        duty_mode = 0;
-        Update_All_Channels_Pitch();
-        return;
+    if (raw == previous) {
+        if (debounce < 2) debounce++;
+    } else debounce = 0;
+    previous = raw;
+    if (debounce >= 2) {
+        uint8_t pressed = stable & (uint8_t)~raw & 0x07;
+        stable = raw;
+        if (current_state == STATE_PLAY_MUSIC && pressed) {
+            for (uint8_t bit = 0; bit < 3; bit++) {
+                uint8_t mask = (uint8_t)(1U << bit);
+                if (!(pressed & mask)) continue;
+                if (pending == mask && tap_age < 15) {
+                    pending = 0;
+                    if (bit == 0 && transpose_offset > -12) { transpose_offset--; pitch_changed = true; }
+                    if (bit == 1 && tempo_percent < 200) tempo_percent += 10;
+                    if (bit == 2) { duty_mode = (duty_mode + 1) % 3; pitch_changed = true; }
+                } else if (pending == 0) {
+                    pending = mask;
+                    tap_age = 0;
+                }
+            }
+        }
     }
-
-    // RB0: ??? (+1)
-    if (pressed_b & (1 << 0)) {
-        if (transpose_offset < 12) { transpose_offset++; pitch_changed = true; }
+    if (pending && ++tap_age >= 15) {
+        if (current_state == STATE_PLAY_MUSIC) {
+            if (pending == 1 && transpose_offset < 12) { transpose_offset++; pitch_changed = true; }
+            if (pending == 2 && tempo_percent > 40) tempo_percent -= 10;
+            if (pending == 4) { vibrato_enabled = !vibrato_enabled; pitch_changed = true; }
+        }
+        pending = 0;
     }
-    // RB1: ??? (-1)
-    if (pressed_b & (1 << 1)) {
-        if (transpose_offset > -12) { transpose_offset--; pitch_changed = true; }
+    if (!pause_now) {
+        if (pause_ticks < 100) pause_ticks++;
+        if (pause_ticks >= 100 && !pause_held) {
+            pause_held = true;
+            current_state = STATE_IDLE;
+            is_playing = false;
+            All_Buzzers_Off();
+        }
+    } else {
+        if (!pause_previous && !pause_held && pause_ticks >= 2 && current_state != STATE_IDLE) {
+            if (current_state == STATE_PLAY_MUSIC) {
+                current_state = STATE_PAUSED;
+                All_Buzzers_Off();
+            } else {
+                current_state = STATE_PLAY_MUSIC;
+                Update_All_Channels_Pitch();
+            }
+        }
+        pause_ticks = 0;
+        pause_held = false;
     }
-    // RB2: ??????
-    if (pressed_b & (1 << 2)) {
-        vibrato_enabled = !vibrato_enabled;
-        pitch_changed = true;
-    }
-    // RB3: ?????? (Tempo ????? -> ??????)
-    if (pressed_b & (1 << 3)) {
-        if (tempo_percent > 40) tempo_percent -= 10;
-    }
-    // RB4: ?????? (Tempo ????? -> ??????)
-    if (pressed_b & (1 << 4)) {
-        if (tempo_percent < 200) tempo_percent += 10;
-    }
-    // RB5: ?????? (50% -> 25% -> 12.5%)
-    if (pressed_b & (1 << 5)) {
-        duty_mode = (duty_mode + 1) % 3;
-        pitch_changed = true;
-    }
-
-    if (pitch_changed) {
-        Update_All_Channels_Pitch();
-    }
+    pause_previous = pause_now;
+    if (pitch_changed) Update_All_Channels_Pitch();
 }
 
-// === ?????? (ISR) ===
 void __interrupt() ISR(void) {
     // 1. Timer0 (50us ??)??? 5 ?????????????
     if (INTCONbits.TMR0IF) {
@@ -335,7 +321,7 @@ void main(void) {
                 }
                 PIE1bits.TMR1IE = 1;
                 // ????????? (??? RC0 ???delay_ms_counter ??????????????)
-                while (delay_ms_counter > 0 || current_state == STATE_PAUSED) {
+                while (is_playing && (delay_ms_counter > 0 || current_state == STATE_PAUSED)) {
                     if (tick_20ms_flag) {
                         tick_20ms_flag = 0;
                         Scan_All_Buttons();
@@ -362,13 +348,14 @@ void main(void) {
                 PIE1bits.TMR1IE = 0;
                 delay_ms_counter = TEST_NOTE_GAP_MS;
                 PIE1bits.TMR1IE = 1;
-                while (delay_ms_counter > 0 || current_state == STATE_PAUSED) {
+                while (is_playing && (delay_ms_counter > 0 || current_state == STATE_PAUSED)) {
                     if (tick_20ms_flag) {
                         tick_20ms_flag = 0;
                         Scan_All_Buttons();
                     }
                 }
             }
+            if (!is_playing) break;
             Execute_Packet(ch_cmd, note_data);
         }
         // Stop after one song; a reset is required to start this test again.
