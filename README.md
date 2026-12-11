@@ -30,7 +30,7 @@ MIDI 檔 → tools/translate.py → output/*.json
 | [`firmware/playback/`](firmware/playback/) | 五聲道播放器與測試歌曲。 |
 | [`firmware/storage/`](firmware/storage/) | microSD 原始區塊讀寫測試與接線說明。 |
 | [`tools/`](tools/) | MIDI 轉譯、C 陣列產生、桌面播放模擬及歌曲測試資料。 |
-| [`pitch_detection/`](pitch_detection/) | 獨立的麥克風與音高辨識原型；尚未與播放器整合。 |
+| [`firmware/pitch_detection/`](firmware/pitch_detection/) | 獨立的麥克風與音高辨識原型；尚未與播放器整合。 |
 
 SD 卡測試已實機確認：第 0 區塊可寫入，且讀回的 512 byte 全部吻合。這會覆寫卡片原有分割資訊；詳見 [SD 卡測試說明](firmware/storage/README.md)。目前尚未實作檔案系統與歌曲儲存格式。
 
