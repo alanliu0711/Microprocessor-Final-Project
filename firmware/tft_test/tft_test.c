@@ -13,7 +13,7 @@
  *   TFT GND      -> GND
  *   狀態燈（可不接）-> RA1 第 3 腳 -> 330 Ω~1 kΩ -> LED 長腳，LED 短腳 -> GND
  * RD0~RD4（蜂鳴器）、RB0~RB5/RC0（按鍵）、RA0（麥克風）、RC6/RC7（藍牙 UART）、
- * RC2/RC4（SD 的 CS/MISO）都沒用到；測試時請拔掉 SD 模組或讓 SD CS 保持高電位。
+ * RC2/RC4（SD 的 CS/MISO）不參與 TFT 資料傳輸；RC2 會保持高電位以取消選取 SD。
  *
  * 開機後分三階段（不用螢幕也能用電表確認）：
  *   第 1 階段 腳位檢查（約 20 秒）：SCL/SDA/RES/DC 四條線和狀態燈一起
@@ -50,7 +50,7 @@
 #pragma config PWRT = ON
 #pragma config BOREN = SBORDIS
 #pragma config WDT = OFF
-#pragma config MCLRE = OFF   /* 第 1 腳改當 RE3 輸入，不需要 10 kΩ 上拉；燒錄仍可用 */
+#pragma config MCLRE = ON    /* 與播放器一致：第 1 腳用 10 kΩ 上拉到 5 V */
 #pragma config LPT1OSC = OFF
 #pragma config PBADEN = OFF
 #pragma config LVP = OFF
@@ -282,11 +282,13 @@ void main(void) {
     OSCCONbits.IRCF = 0b111;   /* 8 MHz */
     OSCTUNEbits.PLLEN = 1;     /* x4 PLL -> 32 MHz */
     ADCON1 = 0x0F;             /* 全部數位 I/O */
+    LATD = 0xFF;               /* buzzers idle high; TFT CS/DC/RES high */
     TRISD = 0x00;
-    LATD = 0x00;               /* 蜂鳴器腳保持低電位 */
     TRISAbits.TRISA1 = 0;      /* 狀態燈 */
     STATUS_LED = 0;
 
+    LATCbits.LATC2 = 1;        /* deselect SD before shared SPI pin test */
+    TRISCbits.TRISC2 = 0;
     pin_test();                /* 第 1 階段 */
 
     STATUS_LED = 1;            /* 第 2 階段：恆亮 */

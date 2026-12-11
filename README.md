@@ -19,7 +19,7 @@ MIDI → tools/translate.py → tools/output/*.json
 
 - RD0～RD4：五個無源蜂鳴器。
 - RC2/RC3/RC5/RC4：SD 模組的 CS/SCK/MOSI/MISO；詳見 [播放器接線與測試說明](firmware/music_player/README.md)。
-- 1.8 吋 SPI TFT（ST7735，3.3 V）：與 SD 共用 RC3/RC5，DC=RD6、RES=RD7、CS 預定 RD5，訊號經 BSS138 電平轉換器；詳見 [螢幕測試說明](firmware/tft_test/README.md)。
+- 1.8 吋 SPI TFT（ST7735，3.3 V）：與 SD 共用 RC3/RC5，DC=RD6、RES=RD7、CS 改接 RD5（新接法待實測），訊號經 BSS138 電平轉換器；詳見 [螢幕測試說明](firmware/tft_test/README.md)。
 - RB0：單擊升調、雙擊降調；RB1：單擊加速、雙擊減速；RB2：單擊切換顫音、雙擊切換占空比；RC0：短按暫停／繼續、長按約兩秒終止。新按鍵配置已編譯，仍待實機驗證。
 
 PIC 以當下發聲最高的音符判斷主聲部；低於或等於 A3 的音逐八度上移以避開蜂鳴器易炸音的低頻。直接換音加入 20 ms 靜音。曲終或讀完資料後關閉蜂鳴器，不自動循環。
@@ -43,4 +43,4 @@ PIC 以當下發聲最高的音符判斷主聲部；低於或等於 A3 的音逐
 
 預計維持單顆 PIC18F4520，加入藍牙接收歌曲、SD 曲庫選擇、兩個七段顯示器，以及直笛音高比對遊戲。主機轉譯事件與 SD 目錄可供後續整合，但藍牙傳輸、顯示、歌曲選擇及遊戲尚未完成。
 
-TFT 螢幕已在 [`firmware/tft_test/`](firmware/tft_test/) 單獨實測可正常顯示，下一步拆成驅動檔；整合時需給螢幕獨立 CS，並避免 `LATD = 0x1F` 這類整個 PORTD 的寫入影響 RD5～RD7。
+TFT 螢幕已在 [`firmware/tft_test/`](firmware/tft_test/) 單獨實測可正常顯示，下一步拆成驅動檔；螢幕 CS 已規劃為 RD5，播放器及 TFT 測試程式已避免在共用接線時同時選取 SD 與 TFT；新接法仍待實機驗證。

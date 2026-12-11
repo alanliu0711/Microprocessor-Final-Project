@@ -258,8 +258,9 @@ void System_Init(void) {
     OSCTUNEbits.PLLEN = 1;      // ?? 4x PLL -> Fosc = 32MHz
 
     ADCON1 = 0x0F;              // ???????? I/O
+    LATD |= 0xE0;               // Keep TFT CS, DC, RESET high before outputs are enabled.
     TRISD = 0x00;               // PORTD ???? (RD0~RD4 ????)
-    LATD = 0x1F;
+    LATD |= 0x1F;
     TRISB = 0xFF;               // RB0~RB5 ??????
     INTCON2bits.RBPU = 0;       // ?? PORTB ???????
     TRISCbits.TRISC0 = 1;       // RC0 ???????? (?? 10k? ??)
@@ -293,6 +294,10 @@ void main(void) {
     OSCCONbits.IRCF = 0b111;
     OSCTUNEbits.PLLEN = 0;
     ADCON1 = 0x0F;
+    LATD |= 0xE0;               // TFT deselected while SD uses shared SPI.
+    TRISDbits.TRISD5 = 0;
+    TRISDbits.TRISD6 = 0;
+    TRISDbits.TRISD7 = 0;
     sd_spi_setup();
     if (!sd_initialize_card()) { sd_music_status=1; goto failed; }
     if (!sd_get_capacity()) { sd_music_status=2; goto failed; }

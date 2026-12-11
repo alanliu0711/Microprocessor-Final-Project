@@ -13,3 +13,7 @@
 ## 結果
 
 正常時會聽到音樂。若初始化、寫入、驗證或讀取失敗，RD0 會反覆以短音數表示 `sd_music_status`；可在 MPLAB Debug Watch 直接看該變數。程式已通過 XC8 編譯，**尚未實機測試這支整合版**。
+
+## 與 TFT 共用接線
+
+TFT 和 SD 共用 RC3/SCK、RC5/MOSI；SD CS 在 RC2，TFT CS 在 RD5，TFT DC 在 RD6、RES 在 RD7。TFT CS 必須從 GND 改接 RD5，且 PIC 5 V 到 TFT 3.3 V 訊號需電平轉換。播放器目前只會在使用 SD 前將 TFT CS 拉高，**尚未包含 TFT 顯示功能**。
