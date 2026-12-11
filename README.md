@@ -15,6 +15,8 @@ MIDI → tools/translate.py → tools/output/*.json
 
 ## 硬體與控制
 
+完整腳位、計時器分配與單顆 PIC 整合評估見 [`PINS.md`](PINS.md)；**改動腳位前請先更新該表**。
+
 - RD0～RD4：五個無源蜂鳴器。
 - RC2/RC3/RC5/RC4：SD 模組的 CS/SCK/MOSI/MISO；詳見 [播放器接線與測試說明](firmware/music_player/README.md)。
 - 1.8 吋 SPI TFT（ST7735，3.3 V）：與 SD 共用 RC3/RC5，DC=RD6、RES=RD7、CS 預定 RD5，訊號經 BSS138 電平轉換器；詳見 [螢幕測試說明](firmware/tft_test/README.md)。
