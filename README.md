@@ -17,6 +17,7 @@ MIDI → tools/translate.py → tools/output/*.json
 
 - RD0～RD4：五個無源蜂鳴器。
 - RC2/RC3/RC5/RC4：SD 模組的 CS/SCK/MOSI/MISO；詳見 [播放器接線與測試說明](firmware/music_player/README.md)。
+- 1.8 吋 SPI TFT（ST7735，3.3 V）：與 SD 共用 RC3/RC5，DC=RD6、RES=RD7、CS 預定 RD5，訊號經 BSS138 電平轉換器；詳見 [螢幕測試說明](firmware/tft_test/README.md)。
 - RB0：單擊升調、雙擊降調；RB1：單擊加速、雙擊減速；RB2：單擊切換顫音、雙擊切換占空比；RC0：短按暫停／繼續、長按約兩秒終止。新按鍵配置已編譯，仍待實機驗證。
 
 PIC 以當下發聲最高的音符判斷主聲部；低於或等於 A3 的音逐八度上移以避開蜂鳴器易炸音的低頻。直接換音加入 20 ms 靜音。曲終或讀完資料後關閉蜂鳴器，不自動循環。
@@ -30,6 +31,7 @@ PIC 以當下發聲最高的音符判斷主聲部；低於或等於 A3 的音逐
 | 路徑 | 用途 |
 | --- | --- |
 | [`firmware/music_player/`](firmware/music_player/) | 主要韌體：SD 讀寫、五聲道播放、目前測試歌曲。 |
+| [`firmware/tft_test/`](firmware/tft_test/) | 1.8 吋 TFT 獨立點亮測試：已燒錄、背光正常，畫面待電平轉換器焊接後重測；尚未整合。 |
 | [`firmware/pitch_detection/`](firmware/pitch_detection/) | 獨立麥克風音高辨識原型，尚未整合進遊戲。 |
 | [`tools/`](tools/) | MIDI 轉譯、C 陣列產生、桌面試聽與歌曲資料。 |
 
@@ -38,3 +40,5 @@ PIC 以當下發聲最高的音符判斷主聲部；低於或等於 A3 的音逐
 ## 後續工作
 
 預計維持單顆 PIC18F4520，加入藍牙接收歌曲、SD 曲庫選擇、兩個七段顯示器，以及直笛音高比對遊戲。主機轉譯事件與 SD 目錄可供後續整合，但藍牙傳輸、顯示、歌曲選擇及遊戲尚未完成。
+
+TFT 螢幕目前在 [`firmware/tft_test/`](firmware/tft_test/) 單獨測試。畫面確認後再拆成驅動檔；整合時需給螢幕獨立 CS，並避免 `LATD = 0x1F` 這類整個 PORTD 的寫入影響 RD5～RD7。
