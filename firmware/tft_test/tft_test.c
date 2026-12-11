@@ -30,7 +30,7 @@
  * 畫面不對時只要改下面幾個設定：
  */
 #define TFT_INVERT   0   /* 黑白顛倒（IPS 面板常見）→ 改成 1 */
-#define TFT_BGR      1   /* 紅藍對調 → 0/1 互換 */
+#define TFT_BGR      0   /* 紅藍對調 → 0/1 互換（本組面板實測為 0） */
 #define TFT_COL_OFS  0   /* 邊緣有雜點或少一條 → 試 2 */
 #define TFT_ROW_OFS  0   /* 同上 → 試 1 */
 #define TFT_ROTATE   0   /* 0 直立 128x160；1 橫向 160x128 */
@@ -145,11 +145,16 @@ static void tft_init(void) {
 #endif
 
     /* MADCTL：MY MX MV ML RGB MH - -（0x08 = BGR） */
+#if TFT_BGR
+#define MADCTL_BGR 0x08u
+#else
+#define MADCTL_BGR 0x00u
+#endif
     tft_cmd(0x36);
 #if TFT_ROTATE
-    tft_data(0x60 | (TFT_BGR ? 0x08 : 0x00));   /* MX+MV：橫向 */
+    tft_data(0x60 | MADCTL_BGR);   /* MX+MV：橫向 */
 #else
-    tft_data(0xC0 | (TFT_BGR ? 0x08 : 0x00));   /* MY+MX：直立 */
+    tft_data(0xC0 | MADCTL_BGR);   /* MY+MX：直立 */
 #endif
 
     tft_cmd(0x3A); tft_data(0x05);     /* COLMOD：16-bit RGB565 */

@@ -31,7 +31,7 @@ PIC 以當下發聲最高的音符判斷主聲部；低於或等於 A3 的音逐
 | 路徑 | 用途 |
 | --- | --- |
 | [`firmware/music_player/`](firmware/music_player/) | 主要韌體：SD 讀寫、五聲道播放、目前測試歌曲。 |
-| [`firmware/tft_test/`](firmware/tft_test/) | 1.8 吋 TFT 獨立點亮測試：已燒錄、背光正常，畫面待電平轉換器焊接後重測；尚未整合。 |
+| [`firmware/tft_test/`](firmware/tft_test/) | 1.8 吋 TFT 獨立點亮測試：實機顯示已確認（顏色、方向、文字、計數器）；尚未整合。 |
 | [`firmware/pitch_detection/`](firmware/pitch_detection/) | 獨立麥克風音高辨識原型，尚未整合進遊戲。 |
 | [`tools/`](tools/) | MIDI 轉譯、C 陣列產生、桌面試聽與歌曲資料。 |
 
@@ -41,4 +41,4 @@ PIC 以當下發聲最高的音符判斷主聲部；低於或等於 A3 的音逐
 
 預計維持單顆 PIC18F4520，加入藍牙接收歌曲、SD 曲庫選擇、兩個七段顯示器，以及直笛音高比對遊戲。主機轉譯事件與 SD 目錄可供後續整合，但藍牙傳輸、顯示、歌曲選擇及遊戲尚未完成。
 
-TFT 螢幕目前在 [`firmware/tft_test/`](firmware/tft_test/) 單獨測試。畫面確認後再拆成驅動檔；整合時需給螢幕獨立 CS，並避免 `LATD = 0x1F` 這類整個 PORTD 的寫入影響 RD5～RD7。
+TFT 螢幕已在 [`firmware/tft_test/`](firmware/tft_test/) 單獨實測可正常顯示，下一步拆成驅動檔；整合時需給螢幕獨立 CS，並避免 `LATD = 0x1F` 這類整個 PORTD 的寫入影響 RD5～RD7。
