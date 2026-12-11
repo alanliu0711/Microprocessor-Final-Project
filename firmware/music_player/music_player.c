@@ -67,8 +67,9 @@ const uint16_t midi_to_full_period[128] = {
 const int8_t vibrato_table[8] = {0, 1, 2, 1, 0, -1, -2, -1};
 
 // === ?????????? 5 ??????? (?? 4-Byte ????) ===
-// ????: love-story.mid | ?????: 5
-#include "test_song.h"
+// Built-in source data for the first SD write: stupid-song.mid, five channels.
+#include "stupid_song_data.h"
+#include "sd_music_storage.h"
 
 void Update_All_Channels_Pitch(void) {
     int8_t vib_delta = vibrato_enabled ? vibrato_table[vibrato_step] : 0;
@@ -289,19 +290,29 @@ void Execute_Packet(uint8_t ch_cmd, uint8_t note_data) {
 }
 
 void main(void) {
+    OSCCONbits.IRCF = 0b111;
+    OSCTUNEbits.PLLEN = 0;
+    ADCON1 = 0x0F;
+    sd_spi_setup();
+    if (!sd_initialize_card()) { sd_music_status=1; goto failed; }
+    if (!sd_get_capacity()) { sd_music_status=2; goto failed; }
+    if (!find_or_append_stupid_song()) goto failed;
     System_Init();
     __delay_ms(300);
-    const uint16_t total_bytes = sizeof(test_song_stream);
+    const uint16_t total_bytes = selected_bytes;
     while (1) {
         uint16_t byte_idx = 0;
         is_playing = true;
         current_state = STATE_PLAY_MUSIC;
         All_Buzzers_Off();
         while (is_playing && (byte_idx + 3 < total_bytes)) {
-            uint8_t b0 = test_song_stream[byte_idx++];
-            uint8_t b1 = test_song_stream[byte_idx++];
-            uint8_t ch_cmd = test_song_stream[byte_idx++];
-            uint8_t note_data = test_song_stream[byte_idx++];
+            uint8_t event[4];
+            if (!read_song_event(byte_idx, event)) { is_playing=false; break; }
+            byte_idx += 4;
+            uint8_t b0 = event[0];
+            uint8_t b1 = event[1];
+            uint8_t ch_cmd = event[2];
+            uint8_t note_data = event[3];
             if (ch_cmd == 0xFD) continue; // ??????
             // ???? Tempo ?????????????
             uint32_t raw_ms = ((uint32_t)b0 << 8) | b1;
@@ -365,5 +376,19 @@ void main(void) {
         PIE1bits.TMR1IE = 0;
         break;
     }
+    if (sd_music_status) goto failed;
     while (1) { }
+failed:
+    LATD |= 0x1F;
+    TRISD &= (uint8_t)~1U;
+    while (1) {
+        for (uint8_t i=0; i<sd_music_status; i++) {
+            for (uint8_t cycle=0; cycle<90; cycle++) {
+                LATDbits.LATD0=0; __delay_us(500);
+                LATDbits.LATD0=1; __delay_us(500);
+            }
+            __delay_ms(180);
+        }
+        __delay_ms(1500);
+    }
 }
