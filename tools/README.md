@@ -1,27 +1,26 @@
-# 主機端 MIDI 試驗工具
+# 主機端 MIDI 工具
 
-這裡放 MIDI 轉譯、資料格式轉換與桌面播放模擬。工具目前各自是試驗程式，輸出格式尚未和 `mplab/final_project.X/` 的韌體整合成正式協定。
+目前完成**非藍牙測試流程**：MIDI 轉成四 byte 歌曲事件 JSON，再產生 C 陣列，放入 PIC 專案的 `test_song.h` 編譯播放。主機轉譯與 PIC 的事件格式相同；將 C 陣列貼入標頭仍是手動步驟。藍牙傳送選項只有主機端試驗，PIC 尚未實作接收。
 
 ## 檔案
 
-- `translate.py`：以 `mido` 讀 MIDI，分配多個邏輯聲道並輸出四 byte 事件 JSON；程式也包含藍牙序列埠傳送試驗，尚未在正式系統驗證。
-- `json_to_c_test.py`：將事件 JSON 轉成 C 陣列文字，供嵌入式測試參考。
-- `play_sim.py`：用 `numpy`、`sounddevice` 產生桌面多聲道播放模擬，支援即時移調、速度、顫音、方波佔空比與暫停。
-- `midi/`：範例 MIDI 輸入。
-- `output/`：範例 JSON 與 C 陣列輸出；保留作為轉譯結果參考。
+- `translate.py`：讀取 MIDI，以動態分配方式產生 1～5 聲道事件 JSON；另保留尚未整合的序列埠傳送選項。
+- `json_to_c_test.py`：將 JSON 轉成 `const uint8_t test_song_stream[]` 文字。
+- `play_sim.py`：桌面播放模擬，可試聽歌曲事件與調整播放效果。
+- `midi/`：原始 MIDI；`output/`：轉譯 JSON 與 C 陣列，保留各首測試曲資料。
 
-## 使用方式
+## 使用
 
-請以此 `tools/` 資料夾作為工作目錄：
+在 `tools/` 資料夾執行：
 
 ```powershell
-python translate.py midi/love-story.mid 5
-python play_sim.py output/love-story.json
-python json_to_c_test.py output/love-story.json
+python translate.py midi/green_flower_china.mid 5
+python json_to_c_test.py output/green_flower_china.json
+python play_sim.py output/green_flower_china.json
 ```
 
-轉譯器會將 JSON 寫入 `output/`；C 陣列轉換器也將文字檔寫入 `output/`。需安裝 `mido`、`numpy`、`sounddevice`；藍牙序列傳送路徑需 `pyserial`。
+把 `output/green_flower_china_c_array.txt` 的陣列貼進 `../mplab/final_project.X/test_song.h`，保留 include guard，並重新編譯燒錄。轉譯需安裝 `mido`，序列埠傳送試驗需 `pyserial`，桌面試聽需 `numpy`、`sounddevice`。
 
-## 限制
+## 後續
 
-這些工具是主機端功能試作，不代表已經能透過藍牙把歌曲送入 PIC。事件格式、聲道上限、歌曲名稱、錯誤檢查、單向傳輸中斷處理及韌體接收方式仍須共同定義。請先在模擬環境確認轉譯結果，再進行韌體整合。
+藍牙接收、傳輸緩衝、錯誤檢查，以及 PIC 端歌曲儲存尚未整合；目前的主機軟體完成範圍限於非藍牙的轉譯與測試資料流程。

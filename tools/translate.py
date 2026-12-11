@@ -131,7 +131,7 @@ def send_to_bluetooth(events, port, baudrate=115200):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="將 MIDI 轉譯為 PIC18F4520 專用的 4-Byte 樂譜資料")
     parser.add_argument("midi_file", help="輸入的 MIDI 檔案路徑 (例如: song.mid)")
-    parser.add_argument("channels", type=int, help="要轉換的音軌/蜂鳴器數量 (建議 1~4)")
+    parser.add_argument("channels", type=int, help="要轉換的音軌/蜂鳴器數量 (1~5)")
     parser.add_argument("mode", type=int, nargs="?", default=0, choices=[0, 1],
                         help="功能選擇: 0 = 輸出至 output 資料夾 (預設), 1 = 透過藍牙傳送")
     parser.add_argument("-p", "--port", type=str, default="COM5", help="藍牙 COM Port (預設: COM5)")
@@ -139,8 +139,8 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    if args.channels < 1 or args.channels > 6:
-        print("錯誤：PIC18F4520 支援的音軌數範圍為 1 ~ 6 軌！")
+    if args.channels < 1 or args.channels > 5:
+        print("錯誤：目前五蜂鳴器韌體支援 1 ~ 5 軌！")
         exit(1)
 
     try:
