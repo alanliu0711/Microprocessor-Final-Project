@@ -1,8 +1,8 @@
-# SD 卡歌曲寫入與串流播放測試
+# TFT、SD 與五聲道播放整合韌體
 
-將本資料夾的 `music_player.c`、`stupid_song_data.h`、`sd_music_storage.h` 複製到你的 MPLAB PIC18F4520 專案。這支 `.c` 已含 `main`，請排除其他有 `main` 的 `.c`。使用 XC8 編譯；它沿用播放器 RD0～RD4 五個無源蜂鳴器、RB0～RB2 效果鍵、RC0 暫停鍵，以及上一階段確認的 SD SPI 接線（RC2=CS、RC3=SCK、RC5=MOSI、RC4=MISO）。
+將本資料夾的 `music_player.c`、`stupid_song_data.h`、`sd_music_storage.h`、`tft_ui.h` 複製到你的 MPLAB PIC18F4520 專案。這支 `.c` 已含 `main`，請排除其他有 `main` 的 `.c`。使用 XC8 編譯；它沿用播放器 RD0～RD4 五個無源蜂鳴器、RB0～RB2 效果鍵、RC0 暫停鍵，以及 SD SPI 接線（RC2=CS、RC3=SCK、RC5=MOSI、RC4=MISO）。
 
-`stupid_song_data.h` 從 `tools/output/stupid-song_c_array.txt` 產生，包含 3,351 筆四 byte 事件，共 13,404 byte。第一次啟動時，PIC 以 8 MHz 初始化 SD 卡，讀取 CSD 容量資訊，將歌曲寫入卡片後逐區塊讀回比對，再切換到 32 MHz 播放。播放事件從 SD 卡每次讀一個 512-byte 區塊，不使用內建歌曲陣列作為播放來源。歌曲播放完畢停止，重設 PIC 才會再播放。
+`stupid_song_data.h` 從 `tools/output/stupid-song_c_array.txt` 產生，包含 3,351 筆四 byte 事件，共 13,404 byte。每次進入 SD 模式，PIC 會以 8 MHz 初始化 SD 卡並讀取 CSD 容量資訊；若卡片仍是先前測試圖樣或空目錄，才將歌曲寫入並逐區塊讀回比對。之後切換到 32 MHz 播放。播放事件從 SD 卡每次讀一個 512-byte 區塊，不使用內建歌曲陣列作為播放來源。歌曲播放完畢停止並回到模式選單，可再次選歌。
 
 ## 卡片格式與避免覆寫
 
@@ -12,8 +12,20 @@
 
 ## 結果
 
-正常時會聽到音樂。若初始化、寫入、驗證或讀取失敗，RD0 會反覆以短音數表示 `sd_music_status`；可在 MPLAB Debug Watch 直接看該變數。程式已通過 XC8 編譯，**尚未實機測試這支整合版**。
+正常時 TFT 顯示選單，選取 SD 歌曲後播放。SD 初始化、寫入、驗證或讀取失敗時，TFT 顯示 `SD ERROR` 與 `sd_music_status` 數值；可在 MPLAB Debug Watch 查看。程式已通過 XC8 編譯；TFT＋SD＋蜂鳴器的選單與播放流程已由專案使用者實機確認。
 
 ## 與 TFT 共用接線
 
-TFT 和 SD 共用 RC3/SCK、RC5/MOSI；SD CS 在 RC2，TFT CS 在 RD5，TFT DC 在 RD6、RES 在 RD7。TFT CS 必須從 GND 改接 RD5，且 PIC 5 V 到 TFT 3.3 V 訊號需電平轉換。播放器目前只會在使用 SD 前將 TFT CS 拉高，**尚未包含 TFT 顯示功能**。
+TFT 是 3.3 V 邏輯、PIC 是 5 V；SCK、MOSI、DC、RES 經 4 通道 BSS138 電平轉換器（HV=5 V、LV=3.3 V），TFT CS 需另加第 5 路轉換，或以 RD5 串 1 kΩ、TFT CS 到 GND 接 2 kΩ 分壓。TFT VCC／BL 接 3.3 V，所有模組共地。PIC 第 1 腳 MCLR 以 10 kΩ 上拉到 5 V。
+
+TFT 和 SD 共用 RC3/SCK、RC5/MOSI；SD CS 在 RC2，TFT CS 在 RD5，TFT DC 在 RD6、RES 在 RD7。TFT CS 必須從 GND 改接 RD5，且 PIC 5 V 到 TFT 3.3 V 訊號需電平轉換。播放器已加入 TFT 歡迎頁、模式選單與 SD 選歌畫面。SD 傳輸時保持 TFT CS 為高；更新 TFT 時保持 SD CS 為高。
+
+## 畫面與按鈕流程
+
+1. 開機顯示 `WELCOME`，按 RB2 確定進入模式選單。
+2. RB0 上一個、RB1 下一個、RB2 確定，可選 `GAME`、`BLUETOOTH`、`SD CARD`。遊戲與藍牙目前只顯示 `COMING SOON`，RC0 或 RB2 返回。
+3. 進入 SD 後，程式初始化卡片；若卡片仍只有先前測試圖樣，或已有空的 `PMS1` 目錄，會先寫入並驗證 `stupid-song`；既有歌曲目錄不會被自動加入測試曲。接著讀取第 0 區塊目錄，顯示歌曲名稱與序號。RB0／RB1 換歌，RB2 播放，RC0 返回模式選單。
+4. 選曲畫面一次顯示一首，名稱超過 10 個字元時，每約 400 ms 水平滑動。這也適用於目錄中多首歌，RB0／RB1 可循環切換；目錄最多 12 首，每首名稱欄位最多 15 個 ASCII 字元。
+5. 播放中 RB0、RB1、RB2 恢復移調、速度、音效功能；RC0 短按暫停／繼續、長按約兩秒終止。曲終或終止後返回模式選單。
+
+選單與播放共用同一組按鈕。TFT 只在選單及歌曲開始前更新，播放時不持續重畫，以減少 SPI 畫面傳輸對發聲排程的影響。此流程已由專案使用者實機確認。

@@ -70,6 +70,7 @@ const int8_t vibrato_table[8] = {0, 1, 2, 1, 0, -1, -2, -1};
 // Built-in source data for the first SD write: stupid-song.mid, five channels.
 #include "stupid_song_data.h"
 #include "sd_music_storage.h"
+#include "tft_ui.h"
 
 void Update_All_Channels_Pitch(void) {
     int8_t vib_delta = vibrato_enabled ? vibrato_table[vibrato_step] : 0;
@@ -290,26 +291,196 @@ void Execute_Packet(uint8_t ch_cmd, uint8_t note_data) {
     }
 }
 
-void main(void) {
-    OSCCONbits.IRCF = 0b111;
-    OSCTUNEbits.PLLEN = 0;
-    ADCON1 = 0x0F;
-    LATD |= 0xE0;               // TFT deselected while SD uses shared SPI.
-    TRISDbits.TRISD5 = 0;
-    TRISDbits.TRISD6 = 0;
-    TRISDbits.TRISD7 = 0;
+// Menu mapping: RB0 previous, RB1 next, RB2 confirm, RC0 back.
+// During playback the same pins keep their pitch/tempo/effect/pause functions.
+static uint8_t menu_previous=0x0F, menu_stable=0x0F, menu_debounce=0;
+
+static uint8_t menu_raw(void) {
+    return (PORTB & 0x07U) | (PORTCbits.RC0 ? 0x08U : 0U);
+}
+
+static void menu_reset_buttons(void) {
+    while (menu_raw()!=0x0F) { if (tick_20ms_flag) tick_20ms_flag=0; }
+    menu_previous=menu_stable=0x0F;
+    menu_debounce=0;
+    tick_20ms_flag=0;
+}
+
+static uint8_t menu_event(void) {
+    while (!tick_20ms_flag) { }
+    tick_20ms_flag=0;
+    uint8_t raw=menu_raw();
+    if (raw==menu_previous) {
+        if (menu_debounce<2) menu_debounce++;
+    } else menu_debounce=0;
+    menu_previous=raw;
+    if (menu_debounce<2 || raw==menu_stable) return 0;
+    uint8_t pressed=menu_stable & (uint8_t)~raw & 0x0F;
+    menu_stable=raw;
+    return pressed;
+}
+
+static void ui_message(const char *heading, const char *line) {
+    tft_fill(BLACK);
+    tft_text(6,18,heading,CYAN,BLACK,2);
+    tft_text(6,70,line,WHITE,BLACK,1);
+    tft_text(6,135,"RC0 BACK",YELLOW,BLACK,1);
+}
+
+static void ui_welcome(void) {
+    tft_fill(BLACK);
+    tft_text(12,25,"WELCOME",CYAN,BLACK,2);
+    tft_text(10,75,"PIC MUSIC PLAYER",WHITE,BLACK,1);
+    tft_text(25,125,"RB2 START",YELLOW,BLACK,1);
+    menu_reset_buttons();
+    while (!(menu_event() & 0x04U)) { }
+    menu_reset_buttons();
+}
+
+static void ui_modes(uint8_t selected) {
+    static const char *const labels[3]={"GAME","BLUETOOTH","SD CARD"};
+    tft_fill(BLACK);
+    tft_text(4,8,"SELECT MODE",CYAN,BLACK,1);
+    for (uint8_t i=0;i<3;i++) {
+        uint8_t y=(uint8_t)(42U+i*28U);
+        uint16_t bg=(i==selected)?BLUE:BLACK;
+        tft_fill_rect(4,y-3,120,22,bg);
+        tft_text(12,y,labels[i],WHITE,bg,1);
+    }
+    tft_text(3,137,"RB0< RB1> RB2 OK",YELLOW,BLACK,1);
+}
+
+static uint8_t ui_select_mode(void) {
+    uint8_t selected=0;
+    ui_modes(selected);
+    menu_reset_buttons();
+    for (;;) {
+        uint8_t key=menu_event();
+        if (key&1U) { selected=(selected==0)?2:(uint8_t)(selected-1); ui_modes(selected); }
+        else if (key&2U) { selected=(selected==2)?0:(uint8_t)(selected+1); ui_modes(selected); }
+        else if (key&4U) { menu_reset_buttons(); return selected; }
+    }
+}
+
+static uint8_t name_length(const char *name) {
+    uint8_t n=0; while (n<16 && name[n]) n++; return n;
+}
+
+static void ui_song_name(const char *name,uint8_t scroll) {
+    char visible[11];
+    uint8_t length=name_length(name);
+    for (uint8_t i=0;i<10;i++) {
+        uint8_t at=(uint8_t)(scroll+i);
+        visible[i]=(at<length)?name[at]:' ';
+    }
+    visible[10]=0;
+    tft_fill_rect(2,62,124,25,BLUE);
+    tft_text(4,66,visible,WHITE,BLUE,2);
+}
+
+static void ui_song(uint8_t index,uint8_t count,const char *name,uint8_t scroll) {
+    tft_fill(BLACK);
+    tft_text(7,9,"SD SONGS",CYAN,BLACK,2);
+    char position[6];
+    position[0]=(char)('0'+(index+1)/10); position[1]=(char)('0'+(index+1)%10);
+    position[2]='/'; position[3]=(char)('0'+count/10); position[4]=(char)('0'+count%10); position[5]=0;
+    tft_text(48,40,position,WHITE,BLACK,1);
+    ui_song_name(name,scroll);
+    tft_text(7,108,"RB0 PREV RB1 NEXT",WHITE,BLACK,1);
+    tft_text(7,126,"RB2 PLAY",YELLOW,BLACK,1);
+    tft_text(7,143,"RC0 MODES",WHITE,BLACK,1);
+}
+
+static void ui_playing(const char *name) {
+    tft_fill(BLACK);
+    tft_text(7,12,"PLAYING",CYAN,BLACK,2);
+    tft_text(7,65,name,WHITE,BLACK,1);
+    tft_text(7,116,"RC0 PAUSE",YELLOW,BLACK,1);
+    tft_text(7,135,"HOLD TO STOP",YELLOW,BLACK,1);
+}
+
+static void ui_error(uint8_t code) {
+    char number[3]={(char)('0'+code/10),(char)('0'+code%10),0};
+    ui_message("SD ERROR","CODE:");
+    tft_text(48,70,number,RED,BLACK,1);
+    menu_reset_buttons();
+    while (!(menu_event() & (0x08U|0x04U))) { }
+    menu_reset_buttons();
+}
+
+static bool sd_prepare(void) {
+    sd_music_status=0;
+    ui_message("SD CARD","READING CARD");
+    PIE1bits.TMR1IE=0;
+    OSCTUNEbits.PLLEN=0; // 8 MHz, SPI Fosc/64 = 125 kHz for card initialization.
     sd_spi_setup();
-    if (!sd_initialize_card()) { sd_music_status=1; goto failed; }
-    if (!sd_get_capacity()) { sd_music_status=2; goto failed; }
-    if (!find_or_append_stupid_song()) goto failed;
-    System_Init();
-    __delay_ms(300);
-    const uint16_t total_bytes = selected_bytes;
-    while (1) {
-        uint16_t byte_idx = 0;
-        is_playing = true;
-        current_state = STATE_PLAY_MUSIC;
-        All_Buzzers_Off();
+    bool ok=sd_initialize_card();
+    if (!ok) sd_music_status=1;
+    if (ok) { ok=sd_get_capacity(); if (!ok) sd_music_status=2; }
+    if (ok) {
+        // Import the built-in test song only on the prior disposable test card
+        // or an empty PMS1 catalog. Existing song libraries are left untouched.
+        if (!sd_read_block(0)) { sd_music_status=3; ok=false; }
+        else if (previous_test_pattern()) ok=find_or_append_stupid_song();
+        else {
+            uint8_t count;
+            ok=sd_catalog_count(&count);
+            if (!ok) sd_music_status=4;
+            else if (count==0) ok=find_or_append_stupid_song();
+        }
+    }
+    OSCTUNEbits.PLLEN=1; // 32 MHz; SPI Fosc/64 = 500 kHz for playback and TFT.
+    TMR1H=0xFC; TMR1L=0x18; PIR1bits.TMR1IF=0;
+    PIE1bits.TMR1IE=1;
+    return ok;
+}
+
+static void play_selected_song(void);
+
+static void ui_sd_songs(void) {
+    if (!sd_prepare()) { ui_error(sd_music_status); return; }
+    uint8_t count;
+    if (!sd_catalog_count(&count)) { ui_error(14); return; }
+    if (!count) { ui_message("SD SONGS","NO SONGS"); menu_reset_buttons();
+        while (!(menu_event() & (0x08U|0x04U))) { } menu_reset_buttons(); return; }
+    uint8_t index=0, scroll=0, scroll_ticks=0;
+    char name[17];
+    if (!sd_catalog_entry(index,name)) { ui_error(14); return; }
+    ui_song(index,count,name,scroll);
+    menu_reset_buttons();
+    for (;;) {
+        uint8_t key=menu_event();
+        if (key&8U) { menu_reset_buttons(); return; }
+        if (key&1U) { index=(index==0)?(uint8_t)(count-1):(uint8_t)(index-1); scroll=0; }
+        else if (key&2U) { index=(index+1U==count)?0:(uint8_t)(index+1); scroll=0; }
+        else if (key&4U) {
+            if (!sd_catalog_select(index)) { ui_error(14); return; }
+            menu_reset_buttons();
+            ui_playing(name);
+            play_selected_song();
+            if (sd_music_status) ui_error(sd_music_status);
+            menu_reset_buttons();
+            return; // Playback finishes or long stop: return to mode menu.
+        }
+        if (key&3U) {
+            if (!sd_catalog_entry(index,name)) { ui_error(14); return; }
+            scroll_ticks=0; ui_song(index,count,name,scroll);
+        } else if (++scroll_ticks>=20 && name_length(name)>10) {
+            scroll_ticks=0;
+            scroll++;
+            if (scroll>name_length(name)-10+3) scroll=0;
+            ui_song_name(name,scroll);
+        }
+    }
+}
+
+static void play_selected_song(void) {
+    const uint16_t total_bytes=selected_bytes;
+    uint16_t byte_idx=0;
+    is_playing=true;
+    current_state=STATE_PLAY_MUSIC;
+    All_Buzzers_Off();
+    INTCONbits.TMR0IE=1;
         while (is_playing && (byte_idx + 3 < total_bytes)) {
             uint8_t event[4];
             if (!read_song_event(byte_idx, event)) { is_playing=false; break; }
@@ -374,26 +545,28 @@ void main(void) {
             if (!is_playing) break;
             Execute_Packet(ch_cmd, note_data);
         }
-        // Stop after one song; a reset is required to start this test again.
-        All_Buzzers_Off();
-        current_state = STATE_IDLE;
-        INTCONbits.TMR0IE = 0;
-        PIE1bits.TMR1IE = 0;
-        break;
-    }
-    if (sd_music_status) goto failed;
-    while (1) { }
-failed:
-    LATD |= 0x1F;
-    TRISD &= (uint8_t)~1U;
-    while (1) {
-        for (uint8_t i=0; i<sd_music_status; i++) {
-            for (uint8_t cycle=0; cycle<90; cycle++) {
-                LATDbits.LATD0=0; __delay_us(500);
-                LATDbits.LATD0=1; __delay_us(500);
-            }
-            __delay_ms(180);
+    All_Buzzers_Off();
+    INTCONbits.TMR0IE=0;
+    current_state=STATE_IDLE;
+    is_playing=false;
+}
+
+void main(void) {
+    System_Init();
+    sd_spi_setup();
+    INTCONbits.TMR0IE=0;
+    current_state=STATE_IDLE;
+    is_playing=false;
+    tft_init();
+    ui_welcome();
+    for (;;) {
+        uint8_t mode=ui_select_mode();
+        if (mode==2) ui_sd_songs();
+        else {
+            ui_message(mode==0?"GAME":"BLUETOOTH","COMING SOON");
+            menu_reset_buttons();
+            while (!(menu_event() & (0x08U|0x04U))) { }
+            menu_reset_buttons();
         }
-        __delay_ms(1500);
     }
 }

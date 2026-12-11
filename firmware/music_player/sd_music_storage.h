@@ -15,6 +15,7 @@ static uint8_t sd_high_capacity;
 static uint32_t sd_capacity_sectors;
 static uint32_t selected_start;
 static uint16_t selected_bytes;
+static uint32_t loaded_song_sector = 0xFFFFFFFFUL;
 volatile uint8_t sd_music_status;
 
 static uint8_t spi_transfer(uint8_t value) {
@@ -215,12 +216,33 @@ static bool find_or_append_stupid_song(void) {
     selected_start=start; selected_bytes=SONG_BYTES;
     return true;
 }
+static bool sd_catalog_count(uint8_t *count) {
+    if (!sd_read_block(0) || !valid_catalog()) return false;
+    *count = sector_buffer[5];
+    return true;
+}
+static bool sd_catalog_entry(uint8_t index, char name[17]) {
+    if (!sd_read_block(0) || !valid_catalog() || index >= sector_buffer[5]) return false;
+    uint16_t off = ENTRY_BASE + (uint16_t)index * ENTRY_SIZE;
+    for (uint8_t i=0; i<16; i++) name[i]=(char)sector_buffer[off+i];
+    name[16]=0;
+    return true;
+}
+static bool sd_catalog_select(uint8_t index) {
+    if (!sd_read_block(0) || !valid_catalog() || index >= sector_buffer[5]) return false;
+    uint16_t off = ENTRY_BASE + (uint16_t)index * ENTRY_SIZE;
+    uint32_t bytes=get32(off+20);
+    if (bytes == 0 || bytes > 65532UL || (bytes & 3U)) return false;
+    selected_start=get32(off+16);
+    selected_bytes=(uint16_t)bytes;
+    loaded_song_sector=0xFFFFFFFFUL;
+    return true;
+}
 static bool read_song_event(uint16_t offset, uint8_t event[4]) {
-    static uint32_t loaded_sector=0xFFFFFFFFUL;
     uint32_t sector=selected_start+(offset>>9);
-    if (sector!=loaded_sector) {
+    if (sector!=loaded_song_sector) {
         if (!sd_read_block(sector)) { sd_music_status=13; return false; }
-        loaded_sector=sector;
+        loaded_song_sector=sector;
     }
     uint16_t pos=offset&511U;
     for (uint8_t i=0;i<4;i++) event[i]=sector_buffer[pos+i];
