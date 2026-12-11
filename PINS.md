@@ -24,8 +24,8 @@
 | 19～22 | RD0～RD3 | 蜂鳴器聲道 1～4 | 輸出 | music_player | 實測 |
 | 23 | RC4/SDI | SPI MISO（只有 SD） | 輸入 | music_player | 實測 |
 | 24 | RC5/SDO | SPI MOSI：**SD 與 TFT 共用** | 輸出 | music_player、tft_test | 實測 |
-| 25 | RC6/TX | 藍牙模組 RXD | 輸出 | 規劃 | 規劃 |
-| 26 | RC7/RX | 藍牙模組 TXD | 輸入 | 規劃 | 規劃 |
+| 25 | RC6/TX | 經電平轉換接HC-05 `RXD` | 輸出 | bluetooth_test | 實測（短指令） |
+| 26 | RC7/RX | 經電平轉換接HC-05 `TXD` | 輸入 | bluetooth_test | 實測（短指令） |
 | 27 | RD4 | 蜂鳴器聲道 5 | 輸出 | music_player | 實測 |
 | 28 | RD5 | TFT CS（新版接 RD5，經電平轉換；尚待實機驗證） | 輸出 | tft_test | 編譯 |
 | 29 | RD6 | TFT DC | 輸出 | tft_test | 實測 |
@@ -37,6 +37,8 @@
 
 空腳共 14 支：RA1～RA7（RA4 只能開汲極輸出）、RE0～RE2、RC1、RB3～RB5。
 
+TM1637獨立測試暫用第19腳`RD0`作`CLK`、第20腳`RD1`作`DIO`，兩腳在正式播放器仍分配給蜂鳴器。切換到顯示測試前先將這兩腳與蜂鳴器斷開。接法見[HC-05與TM1637測試](firmware/bluetooth_test/README.md)。
+
 ## 計時器與周邊
 
 | 資源 | 用途 | 來源 |
@@ -46,7 +48,7 @@
 | Timer2 | 16 kHz 取樣節拍（輪詢，原型寫法） | pitch_detection |
 | Timer3、CCP1、CCP2 | **空**（建議給麥克風取樣，見下方） | |
 | MSSP（SPI） | SD、TFT 共用，皆為 mode 0、Fosc/64 | music_player、tft_test |
-| EUSART | 藍牙。pitch 原型目前拿 TX 輸出除錯文字，整合後要讓給藍牙 | 規劃 |
+| EUSART | HC-05短指令已獨立實測（9600 baud、8N1）。音高原型也用TX輸出除錯文字，整合時須統一用途。 | bluetooth_test、pitch_detection |
 | ADC | AN0 麥克風 | pitch_detection |
 
 ## SD 與 TFT 的 SPI 接線
