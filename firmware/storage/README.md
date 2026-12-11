@@ -1,6 +1,6 @@
 # PIC18F4520 microSD 獨立測試：寫入與讀回比對
 
-這個測試放在 `final_project.X`。`test_sd.c` 以 PIC18F4520 的 MSSP SPI 初始化 microSD，先讀取第 0 個 512-byte 區塊，再覆寫測試資料並讀回逐 byte 比對。**會破壞原本的分割表／檔案系統；只能使用可清空的測試卡。**成功或失敗用原本接在 RD0 的無源蜂鳴器提示。程式已用 XC8 v3.00 編譯；硬體仍需實測。
+這個測試原始碼放在 `firmware/storage/`，複製到自己的 MPLAB 專案中使用。`test_sd.c` 以 PIC18F4520 的 MSSP SPI 初始化 microSD，先讀取第 0 個 512-byte 區塊，再覆寫測試資料並讀回逐 byte 比對。**會破壞原本的分割表／檔案系統；只能使用可清空的測試卡。**成功或失敗用原本接在 RD0 的無源蜂鳴器提示。程式已用 XC8 v3.00 編譯，且實機已確認寫入後讀回比對成功。
 
 ## 第一步：確認模組供電
 
@@ -23,7 +23,7 @@
 
 ## 第三步：燒錄寫入測試程式
 
-開啟 `final_project.X`，在單一 `default` 設定中 Exclude `test_sound.c`，保留 `test_sd.c`，再 Clean and Build / Make and Program Device。此程式使用內部 8 MHz 時脈，SPI 初始化速度為 125 kHz。插入 microSD 卡並重設 PIC。
+將 `test_sd.c` 複製到自己的 MPLAB 專案，確認同時只編譯這一支含 `main` 的測試程式，再 Clean and Build / Make and Program Device。此程式使用內部 8 MHz 時脈，SPI 初始化速度為 125 kHz。插入 microSD 卡並重設 PIC。
 
 - **每約兩秒一個長音**：第 0 區塊寫入成功，且讀回的 512 byte 全部正確。MPLAB Debug Watch 可看 `sd_status == 0`、`sd_high_capacity` 和 `sd_sector0[0..511]`。
 - **每約兩秒一組短音**：短音數量等於 `sd_status`，指出失敗階段：1=`CMD0`、2=`CMD8`、3=`ACMD41`、4=`CMD58`、5=`CMD16`、6=`CMD17`、7=等待資料區塊、8=`CMD24`、9=卡片拒絕寫入、10=寫入忙碌逾時、11=讀回內容不符。

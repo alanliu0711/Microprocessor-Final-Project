@@ -4,3 +4,6 @@ __pycache__/
 **/nbproject/private/
 dist/
 **/nbproject/Makefile-local-*.mk
+
+# Local MPLAB projects and generated files stay outside this repository.
+mplab/

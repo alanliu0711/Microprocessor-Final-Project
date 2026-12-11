@@ -19,7 +19,7 @@ python json_to_c_test.py output/green_flower_china.json
 python play_sim.py output/green_flower_china.json
 ```
 
-把 `output/green_flower_china_c_array.txt` 的陣列貼進 `../mplab/final_project.X/test_song.h`，保留 include guard，並重新編譯燒錄。轉譯需安裝 `mido`，序列埠傳送試驗需 `pyserial`，桌面試聽需 `numpy`、`sounddevice`。
+把 `output/green_flower_china_c_array.txt` 的陣列貼進 `../firmware/playback/test_song.h`，保留 include guard，並重新編譯燒錄。轉譯需安裝 `mido`，序列埠傳送試驗需 `pyserial`，桌面試聽需 `numpy`、`sounddevice`。
 
 ## 後續
 
