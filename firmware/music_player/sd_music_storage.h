@@ -60,7 +60,6 @@ static bool sd_read_block(uint32_t sector) {
     sd_deselect();
     return true;
 }
-#if STORAGE_INCLUDE_SEED
 static bool sd_write_block(uint32_t sector) {
     LATCbits.LATC2 = 0;
     if (sd_command(24, card_address(sector), 0x01) != 0) { sd_deselect(); return false; }
@@ -74,7 +73,6 @@ static bool sd_write_block(uint32_t sector) {
     sd_deselect();
     return i != 30000;
 }
-#endif
 static bool sd_initialize_card(void) {
     LATCbits.LATC2 = 1;
     __delay_ms(100);
@@ -138,11 +136,9 @@ static uint32_t get32(uint16_t offset) {
     return (uint32_t)sector_buffer[offset] | ((uint32_t)sector_buffer[offset+1] << 8) |
            ((uint32_t)sector_buffer[offset+2] << 16) | ((uint32_t)sector_buffer[offset+3] << 24);
 }
-#if STORAGE_INCLUDE_SEED
 static void put32(uint16_t offset, uint32_t value) {
     for (uint8_t i = 0; i < 4; i++) sector_buffer[offset+i] = (uint8_t)(value >> (8U*i));
 }
-#endif
 static bool previous_test_pattern(void) {
     for (uint16_t i = 0; i < 512; i++)
         if (sector_buffer[i] != (uint8_t)((i * 37U + 0x5AU) & 0xFFU)) return false;

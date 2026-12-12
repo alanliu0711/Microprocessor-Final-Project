@@ -16,6 +16,9 @@ try {
     $command='call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 >nul && cl /nologo /W4 /WX /TC /LD /Ifirmware\music_player /Fe:build\tests\gamecore.dll /Fo:build\tests\ tests\game_bridge.c firmware\music_player\game_core.c' -f $vs
     & cmd.exe /d /c $command
     if($LASTEXITCODE -ne 0) {throw 'Test bridge build failed'}
+    $command='call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 >nul && cl /nologo /W4 /WX /TC /Ifirmware\music_player /Fe:build\tests\receive.exe /Fo:build\tests\ tests\receive_test.c firmware\music_player\game_core.c && build\tests\receive.exe' -f $vs
+    & cmd.exe /d /c $command
+    if($LASTEXITCODE -ne 0) {throw 'Receiver protocol checks failed'}
     python -m unittest discover -s tests -p 'test_*.py' -v
     if($LASTEXITCODE -ne 0) {throw 'Song replay tests failed'}
 } finally {Pop-Location}

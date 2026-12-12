@@ -1,6 +1,7 @@
 #include <xc.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <string.h>
 #include "config.h"
 #include "game_core.h"
 #include "pitch_engine.h"
@@ -349,11 +350,11 @@ static void ui_welcome(void) {
 }
 
 static void ui_modes(uint8_t selected) {
-    static const char *const labels[3]={"GAME","BLUETOOTH","SD CARD"};
+    static const char *const labels[4]={"GAME","BLUETOOTH","SD CARD","MIC CHECK"};
     tft_fill(BLACK);
     tft_text(4,8,"SELECT MODE",CYAN,BLACK,1);
-    for (uint8_t i=0;i<3;i++) {
-        uint8_t y=(uint8_t)(42U+i*28U);
+    for (uint8_t i=0;i<4;i++) {
+        uint8_t y=(uint8_t)(30U+i*24U);
         uint16_t bg=(i==selected)?BLUE:BLACK;
         tft_fill_rect(4,y-3,120,22,bg);
         tft_text(12,y,labels[i],WHITE,bg,1);
@@ -367,8 +368,8 @@ static uint8_t ui_select_mode(void) {
     menu_reset_buttons();
     for (;;) {
         uint8_t key=menu_event();
-        if (key&1U) { selected=(selected==0)?2:(uint8_t)(selected-1); ui_modes(selected); }
-        else if (key&2U) { selected=(selected==2)?0:(uint8_t)(selected+1); ui_modes(selected); }
+        if (key&1U) { selected=(selected==0)?3:(uint8_t)(selected-1); ui_modes(selected); }
+        else if (key&2U) { selected=(selected==3)?0:(uint8_t)(selected+1); ui_modes(selected); }
         else if (key&4U) { menu_reset_buttons(); return selected; }
     }
 }
@@ -564,6 +565,7 @@ static void play_selected_song(void) {
 }
 
 #include "game_runtime.h"
+#include "project_modes.h"
 
 void main(void) {
     System_Init();
@@ -578,11 +580,7 @@ void main(void) {
         uint8_t mode=ui_select_mode();
         if (mode==2) ui_sd_songs(false);
         else if (mode==0) ui_sd_songs(true);
-        else {
-            ui_message(mode==0?"GAME":"BLUETOOTH","COMING SOON");
-            menu_reset_buttons();
-            while (!(menu_event() & (0x08U|0x04U))) { }
-            menu_reset_buttons();
-        }
+        else if(mode==1) bluetooth_mode();
+        else mic_check();
     }
 }
