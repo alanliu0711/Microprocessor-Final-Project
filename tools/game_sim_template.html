@@ -863,14 +863,26 @@ async function picConnect(){
   picWriter = port.writable.getWriter();
   picSendButtons(); picSendMode();
   setInterval(() => { picSendButtons(); picSendMode(); }, 150);  /* resend in case the PIC dropped a byte */
-  setInterval(() => { picStatus().textContent = `已連線，收到 ${picPackets} 個畫面封包`; }, 500);
+  setInterval(() => { if (picPackets) picStatus().textContent = `已連線，收到 ${picPackets} 個畫面封包`; }, 500);
   picStatus().textContent = '已連線，等待 PIC 畫面…（可按 PIC 重置鍵或重新上電）';
-  const reader = port.readable.getReader();
-  for (;;){
-    const {value, done} = await reader.read();
-    if (done) break;
-    for (const b of value) rx.push(b);
-    picParse();
+  /* A break or framing error (PIC in reset, wire loose, PIC not yet sending) is not fatal:
+     drop the bad bytes and keep listening, like waveform.html does. */
+  const RECOVERABLE = ['BreakError','FramingError','BufferOverrunError','ParityError'];
+  let errors = 0;
+  while (port.readable){
+    const reader = port.readable.getReader();
+    try {
+      for (;;){
+        const {value, done} = await reader.read();
+        if (done) return;
+        for (const b of value) rx.push(b);
+        picParse();
+      }
+    } catch (e){
+      if (!RECOVERABLE.includes(e.name)) throw e;
+      rx.length = 0;
+      picStatus().textContent = `UART 暫時中斷（${e.name}，第 ${++errors} 次）：PIC 還沒送資料或 TX 線沒接好，繼續等待…`;
+    } finally { reader.releaseLock(); }
   }
 }
 document.getElementById('connect-pic').onclick = () => picConnect().catch(e => alert('連線失敗：' + e.message));
