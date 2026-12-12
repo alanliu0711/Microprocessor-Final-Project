@@ -1,7 +1,7 @@
 # 直笛遊戲交接與 APPLY
 
 ## 明天先做
-1. 在本資料夾開 PowerShell，執行 `.\test_game.ps1`，再執行 `.\build_game.ps1`。後者使用 XC8 4.00 與 PIC18Fxxxx_DFP 1.8.178，可用 -Compiler 和 -Dfp 指定實際安裝路徑。僅採用當次 exit 0 的 HEX。這次 XC8 在最小程式也回傳 1，留下的 .unverified 檔案供診斷。
+1. 在專案根目錄開 PowerShell，執行 `.\test_game.ps1` 和 `.\build_game.ps1`。建置需 Python 3.8 以上、XC8 4.00 與 PIC18Fxxxx_DFP 1.8.178，可用 -Compiler 和 -Dfp 指定實際安裝路徑。腳本直接呼叫 XC8 的 PIC18 driver，以隔離暫存目錄及封閉的標準輸入避開本機啟動失敗。成功後輸出 `build/game/recorder_game.hex`、ELF、map 和含 SHA256 的 `build/game/build.log`。以當次回傳 0 且通過格式檢查的 HEX 為準。舊的 .unverified 檔案僅供診斷。
 2. MPLAB X 選 PIC18F4520、XC8、最佳化 -O2。把本版整個 firmware/music_player 複製到自己的工程，以同一份目錄取代舊檔。在 Source Files 加入 music_player.c、game_core.c、pitch_engine.c、audio_capture.c、score_display.c。標頭放同目錄即可。整個工程只保留 music_player.c 的 main 與 config bits。排除 pitch.c、hc05_show.c 等獨立測試入口。Clean and Build 後核對 HEX 更新時間。
 3. 沿用原 TFT、SD、按鍵與 RD0–RD4 蜂鳴器。MAX4466 OUT 接 RA0（腳 2），麥克風放玩家附近，和蜂鳴器拉開。四位 TM1637 CLK 接 RA1（腳 3），DIO 接 RA2（腳 4），使用原測試模組的 5 V 與共地。所有腳號皆為 DIP-40。
 4. 插入已可播放的 PMS1 曲庫卡。RB2 進主選單，選 GAME，RB0／RB1 選曲，RB2 開始。RC0 短按暫停，再按繼續，長按結束。結算畫面 RB2 重玩、RC0 返回。SD CARD 仍可單獨播放。
