@@ -55,20 +55,43 @@ uint16_t game_note_hz(uint8_t note) {
     return (uint16_t)((value + 500UL) / 1000UL);
 }
 
+uint8_t game_pitch_lane_half_steps(uint16_t hz) {
+    uint8_t low = GAME_LANE_LOW_NOTE, high = GAME_LANE_HIGH_NOTE;
+    uint16_t lower_hz, upper_hz;
+    if (hz <= game_note_hz(low)) return 0;
+    if (hz >= game_note_hz(high)) return 2U * (high - low);
+    while (high - low > 1) {
+        uint8_t middle = (uint8_t)((low + high) / 2U);
+        if (hz < game_note_hz(middle)) high = middle;
+        else low = middle;
+    }
+    lower_hz = game_note_hz(low);
+    upper_hz = game_note_hz(high);
+    return (uint8_t)(2U * (low - GAME_LANE_LOW_NOTE) +
+        (2U * (hz - lower_hz) + (upper_hz - lower_hz) / 2U) / (upper_hz - lower_hz));
+}
+
 void game_reset(GameState *g) {
     memset(g, 0, sizeof(*g));
     g->feedback = 3;
 }
 
 static void close_target(GameState *g, uint32_t now) {
-    uint32_t duration = now - g->started_ms, eligible;
+    uint32_t duration = now - g->started_ms, eligible, credit;
     uint16_t points;
     if (!g->target_hz || duration < GAME_MIN_TARGET_MS) return;
     if (g->targets < 65535U) ++g->targets;
     eligible = duration - GAME_ONSET_GRACE_MS;
     if (g->hits < GAME_MIN_HITS) return;
-    if (g->credit_ms > eligible) g->credit_ms = eligible;
-    points = (uint16_t)((g->credit_ms * GAME_POINTS_PER_TARGET) / eligible);
+    credit = g->credit_ms;
+    if (g->feedback == 0 && now >= g->last_sample_ms) {
+        const uint32_t half_window = PITCH_SAMPLE_COUNT * 500UL / PITCH_SAMPLE_RATE;
+        uint32_t tail = now - g->last_sample_ms;
+        credit += tail < half_window ? tail : half_window;
+    }
+    if (credit > eligible) credit = eligible;
+    /* Round to the nearest point so a sub-frame tail does not always cost a point. */
+    points = (uint16_t)((credit * GAME_POINTS_PER_TARGET + eligible / 2UL) / eligible);
     if (points && g->passed < 65535U) ++g->passed;
     if ((uint32_t)g->score + points > GAME_MAX_SCORE) g->score = GAME_MAX_SCORE;
     else g->score += points;

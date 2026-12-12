@@ -37,6 +37,9 @@ typedef enum {
 volatile SystemState_t current_state = STATE_PLAY_MUSIC;
 
 // === ??????????? ===
+static volatile uint8_t ch_period_floor[MAX_HW_CHANNELS];
+static volatile uint8_t ch_period_fraction[MAX_HW_CHANNELS];
+static volatile uint8_t ch_fraction_carry[MAX_HW_CHANNELS];
 volatile uint8_t ch_full_period[MAX_HW_CHANNELS] = {0}; // ??????? (??: 50us)
 volatile uint8_t ch_high_ticks[MAX_HW_CHANNELS] = {0};  // ??????? (?????????)
 volatile uint8_t ch_counter[MAX_HW_CHANNELS] = {0};     // ??????
@@ -56,18 +59,19 @@ static volatile bool game_active = false;
 static volatile uint32_t game_elapsed_ms;
 
 // === MIDI ?? (0~127) ??????????? (??: 50us, 20kHz??) ===
-const uint16_t midi_to_full_period[128] = {
-       0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
-       0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
-     612,  577,  545,  514,  485,  458,  432,  408,  385,  364,  343,  324,
-     306,  289,  272,  257,  243,  229,  216,  204,  193,  182,  172,  162,
-     153,  144,  136,  129,  121,  115,  108,  102,   96,   91,   86,   81,
-      76,   72,   68,   64,   61,   57,   54,   51,   48,   45,   43,   40,
-      38,   36,   34,   32,   30,   29,   27,   26,   24,   23,   21,   20,
-      19,   18,   17,   16,   15,   14,   14,   13,   12,   11,   11,   10,
-      10,    9,    9,    8,    8,    7,    7,    6,    6,    6,    5,    5,
-       0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
-       0,    0,    0,    0,    0,    0,    0,    0,
+/* Q8 waveform period at 20 kHz for MIDI notes 40..107. The ISR
+   alternates between adjacent integer periods using the fractional byte. */
+#define FIRST_PERIOD_NOTE 40U
+static const uint16_t midi_period_q8[] = {
+    62131, 58644, 55352, 52246, 49313, 46545, 43933, 41467,
+    39140, 36943, 34870, 32913, 31065, 29322, 27676, 26123,
+    24657, 23273, 21967, 20734, 19570, 18472, 17435, 16456,
+    15533, 14661, 13838, 13061, 12328, 11636, 10983, 10367,
+    9785, 9236, 8717, 8228, 7766, 7330, 6919, 6531,
+    6164, 5818, 5492, 5183, 4892, 4618, 4359, 4114,
+    3883, 3665, 3460, 3265, 3082, 2909, 2746, 2592,
+    2446, 2309, 2179, 2057, 1942, 1833, 1730, 1633,
+    1541, 1455, 1373, 1296,
 };
 
 // ??????????
@@ -98,8 +102,10 @@ void Update_All_Channels_Pitch(void) {
         uint8_t note = base_notes[i];
         if (note == 0) {
             AUDIO_TICK_IE = 0;
+            ch_period_floor[i] = 0;
             ch_full_period[i] = 0;
             ch_high_ticks[i] = 0;
+            ch_counter[i] = 0;
             AUDIO_TICK_IE = 1;
             continue;
         }
@@ -108,8 +114,14 @@ void Update_All_Channels_Pitch(void) {
         uint8_t actual_note = game_effective_note(note, transpose_offset);
 
         // 2. ????????????????
-        int16_t period = (int16_t)midi_to_full_period[actual_note] + vib_delta;
-        if (period < 6) period = 6;
+        uint16_t period_q8 = midi_period_q8[actual_note - FIRST_PERIOD_NOTE];
+        int16_t adjusted_period = (int16_t)(period_q8 >> 8) + vib_delta;
+        uint8_t fraction = (uint8_t)period_q8;
+        if (adjusted_period < 5) {
+            adjusted_period = 5;
+            fraction = 0;
+        }
+        uint8_t period = (uint8_t)adjusted_period;
 
         // Default: melody 50%, accompaniment 20%. Keep both adjustable.
         uint16_t high_t;
@@ -120,7 +132,14 @@ void Update_All_Channels_Pitch(void) {
         }
         if (high_t == 0) high_t = 1;
         AUDIO_TICK_IE = 0;
-        ch_full_period[i] = (uint8_t)period;
+        if (!ch_full_period[i] || ch_period_floor[i] != period ||
+            ch_period_fraction[i] != fraction) {
+            ch_full_period[i] = period;
+            ch_period_floor[i] = period;
+            ch_period_fraction[i] = fraction;
+            ch_fraction_carry[i] = 0;
+            ch_counter[i] = 0;
+        }
         ch_high_ticks[i] = (uint8_t)high_t;
         AUDIO_TICK_IE = 1;
     }
@@ -219,6 +238,9 @@ void __interrupt(low_priority) ISR(void) {
 #define VOICE_TICK(N, MASK) do { \
     if (ch_full_period[N]) { \
         if (++ch_counter[N] >= ch_full_period[N]) { \
+            uint8_t accum=(uint8_t)(ch_fraction_carry[N]+ch_period_fraction[N]); \
+            ch_full_period[N]=ch_period_floor[N]+(accum<ch_fraction_carry[N]); \
+            ch_fraction_carry[N]=accum; \
             ch_counter[N]=0; LATD &= (uint8_t)~(MASK); \
         } else if (ch_counter[N] == ch_high_ticks[N]) LATD |= (MASK); \
     } else LATD |= (MASK); \

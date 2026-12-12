@@ -14,7 +14,7 @@ static bool sd_read_block(uint32_t n){assert(n<4);memcpy(sector_buffer,disk[n],5
 static bool sd_write_block(uint32_t n){assert(n<4);memcpy(disk[n],sector_buffer,512);return true;}
 static uint32_t get32(unsigned off){uint32_t v;memcpy(&v,sector_buffer+off,4);return v;}
 static void put32(unsigned off,uint32_t v){memcpy(sector_buffer+off,&v,4);}
-static bool valid_catalog(void){return !memcmp(sector_buffer,"PMS1",4);}
+#include "sd_catalog_validate.h"
 static bool sd_catalog_count(uint8_t *c){sd_read_block(0);*c=sector_buffer[5];return valid_catalog();}
 #include "song_receive.h"
 int main(void){
@@ -28,6 +28,19 @@ int main(void){
     pos=0;limit=536;stream[19]^=1;assert(!bt_receive());assert(!disk[0][5]);
     pos=0;stream[19]^=1;assert(bt_receive());assert(disk[0][5]==1 && disk[0][8]==3);
     pos=0;assert(!bt_receive());assert(disk[0][5]==1);
+    sd_read_block(0);
+    put32(36,0xffffff00UL);
+    assert(!valid_catalog());
+    put32(36,516);
+    assert(valid_catalog());
+    sector_buffer[5]=2;
+    put32(64,2);put32(68,8);
+    assert(!valid_catalog()); /* overlaps the first song */
+    put32(64,3);put32(8,4);
+    assert(valid_catalog());
+    put32(68,1024);
+    assert(!valid_catalog()); /* extends beyond next and card capacity */
+    puts("PASS catalog validation: overflow, overlap and out of bounds");
     puts("PASS receiver: interrupted second sector, CRC failure, commit, duplicate");
     return 0;
 }

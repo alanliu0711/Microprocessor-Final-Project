@@ -25,8 +25,9 @@ static void bt_reply(const char *s) {
 static bool bt_read(uint8_t *byte) {
     uint8_t ticks=0;
     tick_20ms_flag=0;
-    while(!PIR1bits.RCIF) {
+    for (;;) {
         if (!PORTCbits.RC0 || RCSTAbits.OERR) return false;
+        if (PIR1bits.RCIF) break;
         if(tick_20ms_flag) {tick_20ms_flag=0;if(++ticks==150) return false;}
     }
     if(RCSTAbits.FERR) return false;
@@ -40,11 +41,13 @@ static void bluetooth_mode(void) {
     OSCTUNEbits.PLLEN=1;PIR1bits.TMR1IF=0;PIE1bits.TMR1IE=1;
     if(!ok) {ui_error(4);return;}
     TRISCbits.TRISC6=1;TRISCbits.TRISC7=1;
-    TXSTA=0x24;BAUDCONbits.BRG16=1;SPBRGH=3;SPBRG=64;RCSTA=0x90;
+    TXSTA=0x24;BAUDCONbits.BRG16=1;SPBRGH=3;SPBRG=64;
     ui_message("BLUETOOTH","WAITING FOR PC");menu_reset_buttons();
+    RCSTA=0x90;
     while(PORTCbits.RC0 && !PIR1bits.RCIF) {}
     if(PORTCbits.RC0) {
-        ok=RCREG=='U' && bt_receive();
+        uint8_t command;
+        ok=bt_read(&command) && command=='U' && bt_receive();
         bt_reply(ok?"SAVED\n":"ERR\n");
         ui_message("BLUETOOTH",ok?"SONG SAVED":"UPLOAD FAILED");
         while(PORTCbits.RC0) {}

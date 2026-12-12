@@ -7,6 +7,9 @@
 4. 插入已可播放的 PMS1 曲庫卡。RB2 進主選單，選 GAME，RB0／RB1 選曲，RB2 開始。RC0 短按暫停，再按繼續，長按結束。結算畫面 RB2 重玩、RC0 返回。SD CARD 仍可單獨播放。
 5. 同一首歌先只播放伴奏，記下誤得分，再靠近麥克風吹目標音。測試無聲、錯八度、正確音、暫停時分數是否凍結、重玩是否歸零。若只放伴奏也得分，先改擺位與增益。單麥克風無法辨別同頻率聲源。
 
+## TFT 音高軌道
+遊戲畫面上方是曲名。左欄青線是目標，右欄黃線是麥克風偵測到的音高，中央刻度每格相差一個八度。音越高，線越靠上。讓兩條線對齊即可。休止或無法辨識時，相應標記消失。畫面下方保留判定狀態和分數，四位七段仍顯示分數。軌道採共同半音尺度，兩個標記只更新各自的小區域。
+
 ## 模組如何接
 |檔案|責任與介面|
 |---|---|
@@ -27,9 +30,9 @@
 |GAME_TEMPO_PERCENT|100。這是延遲倍率，200 半速、50 倍速，支援 40–200。|
 |GAME_MIN_TARGET_MS、GAME_ONSET_GRACE_MS|180、60 ms。短於前者不計分；後者讓玩家起音，必須小於前者。|
 |GAME_MIN_HITS、GAME_MAX_CREDIT_MS|3 個命中窗、80 ms。提高前者可減少偶然命中，降低後者可限制稀疏判定的權重。|
-|GAME_POINTS_PER_TARGET、GAME_MAX_SCORE|10、9999。區段結束按命中時間占有效時間比例取整。通過最少命中數才計分。|
+|GAME_POINTS_PER_TARGET、GAME_MAX_SCORE|10、9999。區段結束按命中時間占有效時間比例四捨五入。最後一筆有效辨識最多延伸半個取樣窗。通過最少命中數才計分。|
 |GAME_TOLERANCE_PERMILLE|29，約 ±50 cents。提高可放寬音準，上下界用頻率比。|
-|GAME_UI_INTERVAL_MS、GAME_TARGET_UI_MS|200、80 ms。一般欄位輪流刷新，目標變更優先。調高可減少 SPI 使用時間。|
+|GAME_UI_INTERVAL_MS、GAME_TARGET_UI_MS|200、80 ms。狀態與分數輪流刷新，音高軌道更新優先。調高可減少 SPI 使用時間。|
 |GAME_STOP_HOLD_MS|2000 ms，支援 100–5000。|
 |PITCH_MIN_AMPLITUDE、PITCH_CLIP_LOW/HIGH|8、1／254，皆為 8-bit ADC 值。先用 Watch 看 pitch_debug.low/high。背景音峰對峰值超過門檻會進入辨識；玩家吹奏仍顯示 SILENT 才考慮降低門檻。經常 CLIP 先降低增益。|
 |PITCH_YIN_THRESHOLD|38/256。提高更容易接受週期候選；調整後重測跳八度與伴奏誤判。|

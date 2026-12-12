@@ -52,6 +52,25 @@ int main(void) {
     CHECK(game_note_hz(69)==440);CHECK(game_note_hz(60)==262);
     CHECK(game_note_hz(81)==880);CHECK(game_note_hz(0)==0);
 
+    CHECK(game_pitch_lane_half_steps(1)==0);
+    CHECK(game_pitch_lane_half_steps(440)==30);
+    CHECK(game_pitch_lane_half_steps(880)==54);
+    CHECK(game_pitch_lane_half_steps(4000)==90);
+    CHECK(game_pitch_lane_half_steps(452)==31);
+    for (unsigned n=GAME_LANE_LOW_NOTE; n<=GAME_LANE_HIGH_NOTE; ++n) {
+        CHECK(game_pitch_lane_half_steps(game_note_hz((uint8_t)n))==2U*(n-GAME_LANE_LOW_NOTE));
+    }
+
+    game_reset(&g); game_target(&g,69,0);
+    for (t=20;t<=980;t+=20) game_observe(&g,440,t,g.generation);
+    game_finish(&g,1000);
+    CHECK(g.score==10);
+    game_reset(&g); game_target(&g,69,0);
+    for (t=20;t<=500;t+=20) game_observe(&g,440,t,g.generation);
+    game_observe(&g,0,520,g.generation);
+    game_finish(&g,1000);
+    CHECK(g.score==5);
+
     game_reset(&g); game_target(&g,69,0);
     for(t=20;t<=1000;t+=20) game_observe(&g,440,t,g.generation);
     game_finish(&g,1000);

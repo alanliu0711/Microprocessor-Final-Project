@@ -38,5 +38,5 @@ if __name__=='__main__':
     import serial
     data=payload(args.json_file)
     with serial.Serial(args.port,9600,timeout=15,write_timeout=5) as port:
-        send(port,args.name or args.json_file.stem,data)
+        send(port,args.name or args.json_file.stem[:15],data)
     print('PIC verified and saved the song.')
