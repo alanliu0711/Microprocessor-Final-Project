@@ -469,7 +469,7 @@ static bool sd_prepare(void) {
 }
 
 static void play_selected_song(void);
-static void play_game(const char *name);
+static void play_game(const char *name, uint8_t index);
 
 static void ui_sd_songs(bool for_game) {
     if (!sd_prepare()) { ui_error(sd_music_status); return; }
@@ -490,7 +490,7 @@ static void ui_sd_songs(bool for_game) {
         else if (key&4U) {
             if (!sd_catalog_select(index)) { ui_error(14); return; }
             menu_reset_buttons();
-            if (for_game) play_game(name);
+            if (for_game) play_game(name,index);
             else { ui_playing(name); play_selected_song(); }
             if (sd_music_status) ui_error(sd_music_status);
             menu_reset_buttons();

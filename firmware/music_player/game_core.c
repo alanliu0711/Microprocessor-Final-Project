@@ -79,6 +79,42 @@ uint8_t game_pitch_lane_half_steps(uint16_t hz) {
         (2U * (hz - lower_hz) + (upper_hz - lower_hz) / 2U) / (upper_hz - lower_hz));
 }
 
+uint8_t game_hz_to_note(uint16_t hz) {
+    if (!hz) return 0;
+    return (uint8_t)(GAME_LANE_LOW_NOTE + (game_pitch_lane_half_steps(hz) + 1U) / 2U);
+}
+
+void game_note_name(uint8_t note, char out[GAME_NOTE_NAME_LEN + 1U]) {
+    static const char letter[12][3] = {
+        "C","C#","D","D#","E","F","F#","G","G#","A","A#","B"
+    };
+    static const char solfege[12][5] = {
+        "DO","DO#","RE","RE#","MI","FA","FA#","SOL","SOL#","LA","LA#","SI"
+    };
+    uint8_t i = 0, k, pitch;
+    if (note && note <= 119U) {
+        pitch = note % 12U;
+        for (k = 0; letter[pitch][k]; ++k) out[i++] = letter[pitch][k];
+        out[i++] = (char)('0' + note / 12U - 1U);
+        out[i++] = ' ';
+        for (k = 0; solfege[pitch][k]; ++k) out[i++] = solfege[pitch][k];
+    }
+    while (i < GAME_NOTE_NAME_LEN) out[i++] = ' ';
+    out[GAME_NOTE_NAME_LEN] = 0;
+}
+
+char game_grade(uint16_t score, uint16_t targets) {
+    uint32_t maximum = (uint32_t)targets * GAME_POINTS_PER_TARGET, percent;
+    if (!maximum) return '-';
+    if (maximum > GAME_MAX_SCORE) maximum = GAME_MAX_SCORE;
+    percent = (uint32_t)score * 100UL / maximum;
+    if (percent >= 90U) return 'S';
+    if (percent >= 75U) return 'A';
+    if (percent >= 60U) return 'B';
+    if (percent >= 40U) return 'C';
+    return 'D';
+}
+
 void game_reset(GameState *g) {
     memset(g, 0, sizeof(*g));
     g->feedback = 3;

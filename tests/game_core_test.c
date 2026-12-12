@@ -45,6 +45,22 @@ int main(void) {
     memset(notes,0,sizeof(notes)); CHECK(game_middle_note(notes,0)==0);
     notes[0]=48;notes[1]=64;notes[2]=67;CHECK(game_middle_note(notes,0)==64);
     CHECK(game_recorder_note(0)==0);
+    {
+        char name[GAME_NOTE_NAME_LEN+1U];
+        game_note_name(72,name); CHECK(!strcmp(name,"C5 DO   "));
+        game_note_name(80,name); CHECK(!strcmp(name,"G#5 SOL#"));
+        game_note_name(83,name); CHECK(!strcmp(name,"B5 SI   "));
+        game_note_name(0,name);  CHECK(!strcmp(name,"        "));
+        for (i=1;i<120;++i) { game_note_name((uint8_t)i,name); CHECK(strlen(name)==GAME_NOTE_NAME_LEN); }
+        CHECK(game_hz_to_note(0)==0);
+        CHECK(game_hz_to_note(523)==72 && game_hz_to_note(440)==69 && game_hz_to_note(988)==83);
+        CHECK(game_hz_to_note(540)==73 && game_hz_to_note(530)==72); /* nearest semitone */
+        for (i=60;i<=96;++i) CHECK(game_hz_to_note(game_note_hz((uint8_t)i))==i);
+        CHECK(game_grade(0,0)=='-');
+        CHECK(game_grade(90,10)=='S' && game_grade(89,10)=='A' && game_grade(75,10)=='A');
+        CHECK(game_grade(60,10)=='B' && game_grade(40,10)=='C' && game_grade(39,10)=='D');
+        CHECK(game_grade(9999,2000)=='S');
+    }
     for (i=1;i<128;++i) {
         uint8_t r=game_recorder_note((uint8_t)i);
         CHECK(r>=GAME_RECORDER_LOW_NOTE && r<=GAME_RECORDER_HIGH_NOTE && r%12==i%12);

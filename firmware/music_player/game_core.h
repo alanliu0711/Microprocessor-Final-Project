@@ -17,6 +17,13 @@ uint8_t game_recorder_note(uint8_t note);
 #define GAME_LANE_LOW_NOTE 54U
 #define GAME_LANE_HIGH_NOTE 99U
 uint8_t game_pitch_lane_half_steps(uint16_t hz);
+/* Nearest MIDI note on the lane scale (54..99); 0 for no pitch. */
+uint8_t game_hz_to_note(uint16_t hz);
+/* "C5 DO", "G#5 SOL#": always 8 characters, space padded; blank for 0. */
+#define GAME_NOTE_NAME_LEN 8U
+void game_note_name(uint8_t note, char out[GAME_NOTE_NAME_LEN + 1U]);
+/* Result grade from score against the scored maximum: S A B C D, '-' if none. */
+char game_grade(uint16_t score, uint16_t targets);
 void game_reset(GameState *g);
 void game_target(GameState *g, uint8_t note, uint32_t now);
 void game_observe(GameState *g, uint16_t hz, uint32_t captured_ms, uint16_t generation);

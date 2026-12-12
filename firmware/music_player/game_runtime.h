@@ -64,6 +64,26 @@ static void game_number(char out[6],uint16_t value) {
 #define GAME_LANE_BOTTOM 124U
 #define GAME_MARKER_HIDDEN 255U
 static uint8_t target_marker_y, heard_marker_y;
+static uint8_t target_name_note, heard_name_note;
+#define GAME_NAME_UNSET 255U
+
+static void game_ruler(void) {
+    tft_fill_rect(63,33,1,93,WHITE);
+    /* Mark octaves on the common ruler between the two lanes. */
+    for (uint8_t note=60;note<=96;note+=12) {
+        uint8_t y=GAME_LANE_BOTTOM-2U*(note-GAME_LANE_LOW_NOTE);
+        tft_fill_rect(58,y,11,1,WHITE);
+    }
+}
+
+/* Note name above each lane, redrawn only when the note changes. */
+static void game_name(uint8_t x,uint8_t *current,uint8_t next,uint16_t color) {
+    char text[GAME_NOTE_NAME_LEN+1U];
+    if (*current==next) return;
+    *current=next;
+    game_note_name(next,text);
+    tft_text(x,18,text,color,BLACK,1);
+}
 
 static uint8_t game_pitch_y(uint16_t hz) {
     if (!hz) return GAME_MARKER_HIDDEN;
@@ -80,16 +100,23 @@ static void game_marker(uint8_t x,uint8_t width,uint8_t *current,uint8_t next,ui
 static void game_screen(const char *name) {
     tft_fill(BLACK);
     tft_text(4,4,name,WHITE,BLACK,1);
-    tft_text(12,18,"TARGET",CYAN,BLACK,1);
-    tft_text(78,18,"YOU",YELLOW,BLACK,1);
-    tft_fill_rect(63,33,1,93,WHITE);
-    /* Mark octaves on the common ruler between the two lanes. */
-    for (uint8_t note=60;note<=96;note+=12) {
-        uint8_t y=GAME_LANE_BOTTOM-2U*(note-GAME_LANE_LOW_NOTE);
-        tft_fill_rect(58,y,11,1,WHITE);
-    }
+    game_ruler();
     tft_text(4,148,"RC0 PAUSE / STOP",WHITE,BLACK,1);
     target_marker_y=heard_marker_y=GAME_MARKER_HIDDEN;
+    target_name_note=heard_name_note=GAME_NAME_UNSET;
+}
+
+/* 3-2-1 in the middle of the empty lanes before the accompaniment starts. */
+static void game_countdown(void) {
+    char digit[2]={0,0};
+    for (uint8_t n=3;n>0;--n) {
+        digit[0]=(char)('0'+n);
+        tft_text(52,62,digit,WHITE,BLACK,4);
+        tick_20ms_flag=0;
+        for (uint8_t t=0;t<50U;) if (tick_20ms_flag) {tick_20ms_flag=0;++t;}
+    }
+    tft_fill_rect(52,62,24,32,BLACK);
+    game_ruler();
 }
 
 static void game_screen_field(uint8_t field) {
@@ -98,6 +125,10 @@ static void game_screen_field(uint8_t field) {
         game_marker(12,44,&target_marker_y,
                     game_pitch_y(game_note_hz(game_debug.target_note)),CYAN);
         game_marker(71,44,&heard_marker_y,game_pitch_y(game_debug.heard_hz),YELLOW);
+        game_name(4,&target_name_note,game_debug.target_note,CYAN);
+    } else if(field==1) {
+        game_name(68,&heard_name_note,
+                  current_state==STATE_PAUSED?0:game_hz_to_note(game_debug.heard_hz),YELLOW);
     } else if(field==2) {
         const char *state;
         if(current_state==STATE_PAUSED) state="PAUSED    ";
@@ -149,6 +180,38 @@ static void game_buttons(uint8_t *held_ticks,bool *long_stop) {
     }
 }
 
+/* High score per catalog slot in data EEPROM: [start lo, start hi, score lo, score hi].
+   The song start sector is the signature, so a rewritten catalog resets the slot. */
+#define GAME_BEST_BASE 0x10U
+static uint8_t ee_read(uint8_t address) {
+    EEADR=address; EECON1bits.EEPGD=0; EECON1bits.CFGS=0; EECON1bits.RD=1;
+    return EEDATA;
+}
+static void ee_write(uint8_t address,uint8_t value) {
+    uint8_t gie;
+    if (ee_read(address)==value) return;
+    EEADR=address; EEDATA=value;
+    EECON1bits.EEPGD=0; EECON1bits.CFGS=0; EECON1bits.WREN=1;
+    gie=INTCONbits.GIE;
+    INTCONbits.GIE=0;
+    EECON2=0x55; EECON2=0xAA; EECON1bits.WR=1;
+    INTCONbits.GIE=gie;
+    while (EECON1bits.WR) { }
+    EECON1bits.WREN=0;
+}
+static uint16_t game_best_read(uint8_t index) {
+    uint8_t a=(uint8_t)(GAME_BEST_BASE+4U*index);
+    if (index>=MAX_SONGS) return 0;
+    if (ee_read(a)!=(uint8_t)selected_start || ee_read(a+1U)!=(uint8_t)(selected_start>>8)) return 0;
+    return (uint16_t)ee_read(a+2U) | ((uint16_t)ee_read(a+3U)<<8);
+}
+static void game_best_write(uint8_t index,uint16_t score) {
+    uint8_t a=(uint8_t)(GAME_BEST_BASE+4U*index);
+    if (index>=MAX_SONGS) return;
+    ee_write(a,(uint8_t)selected_start); ee_write(a+1U,(uint8_t)(selected_start>>8));
+    ee_write(a+2U,(uint8_t)score); ee_write(a+3U,(uint8_t)(score>>8));
+}
+
 static bool game_read_next(uint16_t *offset,uint8_t event[4],uint32_t *deadline) {
     if ((uint32_t)*offset+4UL>selected_bytes) {sd_music_status=16;return false;}
     if (!read_song_event(*offset,event)) return false;
@@ -160,9 +223,9 @@ static bool game_read_next(uint16_t *offset,uint8_t event[4],uint32_t *deadline)
     return true;
 }
 
-static void game_round(const char *name) {
+static void game_round(const char *name,uint8_t index) {
     uint16_t offset=0,last_score=65535U;
-    uint8_t event[4],held=0,field=2;
+    uint8_t event[4],held=0,field=1;
     uint32_t deadline=0,now,last_ui=0,last_target_ui=0,late;
     bool long_stop=false,ended=false;
     loaded_song_sector=0xFFFFFFFFUL;
@@ -178,6 +241,7 @@ static void game_round(const char *name) {
     if(!game_valid_header(event)) {sd_music_status=16;return;}
     offset=4;
     if(!game_read_next(&offset,event,&deadline)) return;
+    game_countdown();
     All_Buzzers_Off();
     INTCONbits.GIEL=0;game_elapsed_ms=0;INTCONbits.GIEL=1;
     current_state=STATE_PLAY_MUSIC;game_active=true;is_playing=true;
@@ -206,7 +270,7 @@ static void game_round(const char *name) {
         if(now-last_target_ui>=GAME_TARGET_UI_MS) {
             last_target_ui=now;game_screen_field(0);
         } else if(now-last_ui>=GAME_UI_INTERVAL_MS) {
-            last_ui=now;game_screen_field(field);field=(field==2U)?3U:2U;
+            last_ui=now;game_screen_field(field);field=(field>=3U)?1U:(uint8_t)(field+1U);
         }
     }
     audio_stop();
@@ -215,26 +279,34 @@ static void game_round(const char *name) {
     All_Buzzers_Off();AUDIO_TICK_IE=0;current_state=STATE_IDLE;
     score_display_write(game_debug.score);
     if(!sd_music_status) {
-        char value[6];
+        char value[6],grade[2];
+        uint16_t best=game_best_read(index);
+        bool record=ended && game_debug.score>best;
+        if (record) game_best_write(index,game_debug.score);
+        grade[0]=game_grade(game_debug.score,game_debug.targets);grade[1]=0;
         tft_fill(BLACK);
         tft_text(4,15,ended?"FINISHED":"STOPPED",CYAN,BLACK,2);
         game_number(value,game_debug.score);tft_text(4,48,value,YELLOW,BLACK,2);
+        tft_text(96,40,grade,grade[0]=='S'?YELLOW:WHITE,BLACK,4);
         tft_text(4,80,"TARGETS",WHITE,BLACK,1);
         game_number(value,game_debug.targets);tft_text(65,80,value,WHITE,BLACK,1);
         tft_text(4,96,"SCORED",WHITE,BLACK,1);
         game_number(value,game_debug.passed);tft_text(65,96,value,WHITE,BLACK,1);
+        tft_text(4,108,"BEST",WHITE,BLACK,1);
+        game_number(value,record?game_debug.score:best);tft_text(65,108,value,WHITE,BLACK,1);
+        if (record) tft_text(100,108,"NEW!",YELLOW,BLACK,1);
         tft_text(4,124,"RB2 REPLAY",YELLOW,BLACK,1);
         tft_text(4,143,"RC0 BACK",YELLOW,BLACK,1);
     }
 }
 
-static void play_game(const char *name) {
+static void play_game(const char *name,uint8_t index) {
     int8_t saved_transpose=transpose_offset;
     bool saved_vibrato=vibrato_enabled;
     uint8_t saved_duty=duty_mode,key;
     transpose_offset=GAME_TRANSPOSE;vibrato_enabled=false;duty_mode=0;
     for(;;) {
-        game_round(name);
+        game_round(name,index);
         if(sd_music_status) break;
         menu_reset_buttons();
         do {key=menu_event();} while(!(key&12U));
