@@ -10,17 +10,10 @@ Use the same known-good passive buzzer module and supply as the production playe
 
 Create a standalone MPLAB X project for PIC18F4520 with XC8, add only this main.c, build and program using the existing programming setup. The internal oscillator is configured for 32 MHz and Timer2 for 20 kHz (50 us). The Q8 period table and fractional carry match the original player. Build and physical validation are pending.
 
-## Single-tone listening test
+## Continuous volume sweep
 
-Edit only `#define VOLUME_MODE 0` in main.c, then rebuild and program. Each build continuously emits a single test sound at a fixed nominal C5 period (523.25 Hz). There is no automatic cycling.
+Build and program main.c. The buzzer continuously plays C5 (approximately 523.25 Hz), with no skipped periods or intentional silence. Every 20,000 Timer2 ticks (nominally one second), the pulse width changes by one 50 us tick.
 
-| Mode | Method | Active pulse width |
-| --- | --- | --- |
-| 0 | Nominal 50% duty (reference) | 950 us |
-| 1 | Nominal 25% duty | 450 us |
-| 2 | Nominal 12.5% duty | 200 us |
-| 3 | Minimum pulse | 50 us |
-| 4 | Play one of two periods | 950 us |
-| 5 | Play one of four periods | 950 us |
+The sweep starts at 1 tick (50 us), increases to 19 ticks (950 us, approximately 50% duty), then decreases to 1 tick and repeats. A complete sweep takes 36 seconds. Width changes are applied only at waveform period boundaries; the Q8 period and fractional carry continue uninterrupted.
 
-Start with modes 0 through 3 to isolate duty-cycle changes. The actual duty is quantized to integer ticks. Modes 4 and 5 introduce subharmonics and may change perceived pitch. Compare at a comfortable fixed distance and turn off power between tests. Record relative loudness, pitch and timbre. This is a subjective single-buzzer test, not a calibrated SPL measurement or validation of five-channel ISR load.
+Observe whether perceived loudness rises and falls and whether pitch or timbre changes. Duty cycle is not a calibrated acoustic volume scale. Keep a comfortable listening distance and switch off after testing. XC8 compilation and hardware validation remain pending.
