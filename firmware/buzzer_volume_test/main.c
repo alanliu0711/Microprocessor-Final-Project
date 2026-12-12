@@ -18,16 +18,23 @@
 
 static volatile uint8_t period_floor, period_fraction, fraction_carry;
 static volatile uint8_t full_period, high_ticks, counter;
-static volatile uint8_t skip_mode, cycle_counter;
+static volatile uint8_t requested_ticks;
+static volatile uint8_t second_ready;
+static uint16_t second_ticks;
 
-/* Change only this parameter, then rebuild and program. */
-#define VOLUME_MODE 0
-#define TEST_PERIOD_Q8 9785U /* C5, approximately 523.25 Hz */
+/* Fixed C5 pitch; change pulse width only. */
+#define TEST_PERIOD_Q8 9785U
+#define MIN_TICKS 1U
+#define MAX_TICKS ((TEST_PERIOD_Q8 >> 8) / 2U)
 
 void __interrupt(low_priority) ISR(void)
 {
     if (PIE1bits.TMR2IE && PIR1bits.TMR2IF) {
         PIR1bits.TMR2IF = 0;
+        if (++second_ticks >= 20000U) {
+            second_ticks = 0;
+            second_ready = 1;
+        }
         if (!full_period) {
             BUZZER = 1;
             return;
@@ -37,8 +44,9 @@ void __interrupt(low_priority) ISR(void)
             full_period = period_floor + (accum < fraction_carry);
             fraction_carry = accum;
             counter = 0;
-            cycle_counter++;
-            BUZZER = ((cycle_counter & skip_mode) == 0) ? 0 : 1;
+            /* Apply new width only at a period boundary. */
+            high_ticks = requested_ticks;
+            BUZZER = 0;
         } else if (counter >= high_ticks) {
             BUZZER = 1;
         }
@@ -65,40 +73,27 @@ static void System_Init(void)
     INTCONbits.GIEH = 1;
 }
 
-static void Buzzer_Set(uint16_t period_q8, uint8_t duty_shift, uint8_t skip)
-{
-    PIE1bits.TMR2IE = 0;
-    BUZZER = 1;
-    period_floor = (uint8_t)(period_q8 >> 8);
-    period_fraction = (uint8_t)period_q8;
-    fraction_carry = 0;
-    full_period = period_floor;
-    counter = 0;
-    cycle_counter = 0;
-    high_ticks = (uint8_t)(period_floor >> duty_shift);
-    if (!high_ticks) high_ticks = 1;
-    skip_mode = skip;
-    PIR1bits.TMR2IF = 0;
-    PIE1bits.TMR2IE = 1;
-}
-
 void main(void)
 {
+    uint8_t width = MIN_TICKS;
+    uint8_t rising = 1;
     System_Init();
-#if VOLUME_MODE == 0
-    Buzzer_Set(TEST_PERIOD_Q8, 1, 0);
-#elif VOLUME_MODE == 1
-    Buzzer_Set(TEST_PERIOD_Q8, 2, 0);
-#elif VOLUME_MODE == 2
-    Buzzer_Set(TEST_PERIOD_Q8, 3, 0);
-#elif VOLUME_MODE == 3
-    Buzzer_Set(TEST_PERIOD_Q8, 8, 0);
-#elif VOLUME_MODE == 4
-    Buzzer_Set(TEST_PERIOD_Q8, 1, 1);
-#elif VOLUME_MODE == 5
-    Buzzer_Set(TEST_PERIOD_Q8, 1, 3);
-#else
-#error Invalid VOLUME_MODE
-#endif
-    while (1) { }
+    period_floor = (uint8_t)(TEST_PERIOD_Q8 >> 8);
+    period_fraction = (uint8_t)TEST_PERIOD_Q8;
+    full_period = period_floor;
+    high_ticks = requested_ticks = width;
+    PIR1bits.TMR2IF = 0;
+    PIE1bits.TMR2IE = 1;
+    while (1) {
+        if (!second_ready) continue;
+        second_ready = 0;
+        if (rising) {
+            ++width;
+            if (width >= MAX_TICKS) rising = 0;
+        } else {
+            --width;
+            if (width <= MIN_TICKS) rising = 1;
+        }
+        requested_ticks = width;
+    }
 }
