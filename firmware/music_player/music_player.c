@@ -39,6 +39,9 @@ volatile SystemState_t current_state = STATE_PLAY_MUSIC;
 static volatile uint8_t ch_period_floor[MAX_HW_CHANNELS];
 static volatile uint8_t ch_period_fraction[MAX_HW_CHANNELS];
 static volatile uint8_t ch_fraction_carry[MAX_HW_CHANNELS];
+/* Requested pulse widths are latched by Timer2 at waveform boundaries. */
+static volatile uint8_t ch_next_high_ticks[MAX_HW_CHANNELS];
+static volatile uint8_t volume_dirty;
 volatile uint8_t ch_full_period[MAX_HW_CHANNELS] = {0}; // ??????? (??: 50us)
 volatile uint8_t ch_high_ticks[MAX_HW_CHANNELS] = {0};  // ??????? (?????????)
 volatile uint8_t ch_counter[MAX_HW_CHANNELS] = {0};     // ??????
@@ -97,19 +100,48 @@ const int8_t vibrato_table[8] = {0, 1, 2, 1, 0, -1, -2, -1};
 #define BT_PLAYBACK false
 #endif
 
-void Update_All_Channels_Pitch(void) {
-    int8_t vib_delta = vibrato_enabled ? vibrato_table[vibrato_step] : 0;
-    // The translator reuses buzzer channels, so the highest active note
-    // is treated as the melody at each event.
-    uint8_t melody_channel = 0;
-    uint8_t highest_note = 0;
-    for (uint8_t i = 0; i < ACTIVE_CHANNELS; i++) {
-        if (base_notes[i] > highest_note) {
-            highest_note = base_notes[i];
-            melody_channel = i;
+/* Main-loop only; Timer1 must be masked while active periods are inspected.
+   Shortest Q8 period wins, including octave folding, transpose and vibrato.
+   Equal periods prefer the lowest channel index. */
+static void Refresh_Channel_Volumes(void) {
+    uint8_t leader = MAX_HW_CHANNELS;
+    uint8_t best_period = 255U, best_fraction = 255U;
+    for (uint8_t i = 0; i < MAX_HW_CHANNELS; ++i) {
+        if (ch_full_period[i]) {
+            uint8_t p = ch_period_floor[i], f = ch_period_fraction[i];
+            if (p < best_period || (p == best_period && f < best_fraction)) {
+                leader = i; best_period = p; best_fraction = f;
+            }
         }
     }
+    for (uint8_t i = 0; i < MAX_HW_CHANNELS; ++i) {
+        uint8_t width = 0;
+        if (ch_full_period[i]) {
+            uint8_t p = ch_period_floor[i];
+            /* Preserve the existing duty effect on the melody. Background
+               stays near 5%, with a minimum of one 50 us tick. */
+            width = (i == leader) ? (p >> (1U + duty_mode)) : (p / 20U);
+            if (!width) width = 1;
+        }
+        ch_next_high_ticks[i] = width;
+    }
+    volume_dirty = 0;
+}
 
+static void Service_Channel_Volumes(void) {
+    if (volume_dirty) {
+        uint8_t enabled = PIE1bits.TMR1IE;
+        PIE1bits.TMR1IE = 0;
+        Refresh_Channel_Volumes();
+        PIE1bits.TMR1IE = enabled;
+    }
+}
+
+void Update_All_Channels_Pitch(void) {
+    int8_t vib_delta = vibrato_enabled ? vibrato_table[vibrato_step] : 0;
+    uint8_t timer1_enabled = PIE1bits.TMR1IE;
+    /* Prevent a gate expiry from racing the pitch/volume update. */
+    PIE1bits.TMR1IE = 0;
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
         uint8_t note = base_notes[i];
         if (note == 0) {
@@ -117,6 +149,7 @@ void Update_All_Channels_Pitch(void) {
             ch_period_floor[i] = 0;
             ch_full_period[i] = 0;
             ch_high_ticks[i] = 0;
+            ch_next_high_ticks[i] = 0;
             ch_counter[i] = 0;
             AUDIO_TICK_IE = 1;
             continue;
@@ -135,9 +168,6 @@ void Update_All_Channels_Pitch(void) {
         }
         uint8_t period = (uint8_t)adjusted_period;
 
-        // Use the same duty cycle for every active buzzer.
-        uint16_t high_t = (uint16_t)period >> (1U + duty_mode);
-        if (high_t == 0) high_t = 1;
         AUDIO_TICK_IE = 0;
         if (!ch_full_period[i] || ch_period_floor[i] != period ||
             ch_period_fraction[i] != fraction) {
@@ -146,24 +176,33 @@ void Update_All_Channels_Pitch(void) {
             ch_period_fraction[i] = fraction;
             ch_fraction_carry[i] = 0;
             ch_counter[i] = 0;
+            ch_high_ticks[i] = 1;
+            ch_next_high_ticks[i] = 1;
+            LATD |= (uint8_t)(1U << i);
         }
-        ch_high_ticks[i] = (uint8_t)high_t;
         AUDIO_TICK_IE = 1;
     }
+    Refresh_Channel_Volumes();
+    PIE1bits.TMR1IE = timer1_enabled;
 }
 
 // === ??????? (?????????) ===
 void All_Buzzers_Off(void) {
+    uint8_t timer1_enabled = PIE1bits.TMR1IE;
+    PIE1bits.TMR1IE = 0;
     AUDIO_TICK_IE = 0;
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
         note_gate_ms_counter[i] = 0;
         base_notes[i] = 0;
         ch_full_period[i] = 0;
         ch_high_ticks[i] = 0;
+        ch_next_high_ticks[i] = 0;
         ch_counter[i] = 0;
     }
+    volume_dirty = 0;
     LATD |= 0x1F;
     AUDIO_TICK_IE = 1;
+    PIE1bits.TMR1IE = timer1_enabled;
 }
 
 // === 7 ??????? (? 20ms ???????????????) ===
@@ -257,6 +296,7 @@ void __interrupt(low_priority) ISR(void) {
             uint8_t accum=(uint8_t)(ch_fraction_carry[N]+ch_period_fraction[N]); \
             ch_full_period[N]=ch_period_floor[N]+(accum<ch_fraction_carry[N]); \
             ch_fraction_carry[N]=accum; \
+            ch_high_ticks[N]=ch_next_high_ticks[N]; \
             ch_counter[N]=0; LATD &= (uint8_t)~(MASK); \
         } else if (ch_counter[N] == ch_high_ticks[N]) LATD |= (MASK); \
     } else LATD |= (MASK); \
@@ -285,8 +325,10 @@ void __interrupt(low_priority) ISR(void) {
                     base_notes[i] = 0;
                     ch_full_period[i] = 0;
                     ch_high_ticks[i] = 0;
+                    ch_next_high_ticks[i] = 0;
                     ch_counter[i] = 0;
                     LATD |= (1 << i);
+                    volume_dirty = 1;
                 }
             }
         }
@@ -491,7 +533,7 @@ static void ui_playback_status(bool force) {
     speed[6]=(char)('0'+tempo_percent/100);
     speed[7]=(char)('0'+(tempo_percent/10)%10);
     speed[8]=(char)('0'+tempo_percent%10);
-    static const char *const duty_labels[3]={"DUTY 50%","DUTY 25%","DUTY 12%"};
+    static const char *const duty_labels[3]={"LEAD 50%","LEAD 25%","LEAD 12%"};
     if (force || shown_pitch!=transpose_offset) {
         tft_fill_rect(4,53,120,10,BLACK); tft_text(7,55,pitch,WHITE,BLACK,1);
         shown_pitch=transpose_offset;
@@ -734,6 +776,7 @@ static void play_selected_song(void) {
                 PIE1bits.TMR1IE = 1;
                 // ????????? (??? RC0 ???delay_ms_counter ??????????????)
                 while (is_playing && (delay_ms_counter > 0 || current_state == STATE_PAUSED)) {
+                    Service_Channel_Volumes();
                     if (BT_PLAYBACK) {
                         if (current_state==STATE_PAUSED || delay_ms_counter>150) bt_service();
                         if (delay_ms_counter>50 && (byte_idx&(BT_PREFETCH_BYTES-1U))==0 &&
@@ -749,6 +792,7 @@ static void play_selected_song(void) {
                     }
                 }
             }
+            Service_Channel_Volumes();
             Execute_Packet(ch_cmd, note_data);
         }
     All_Buzzers_Off();
