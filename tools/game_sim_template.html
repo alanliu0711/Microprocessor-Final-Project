@@ -672,8 +672,8 @@ function uiWelcome(){
 function uiModes(sel){
   tftFill(BLACK);
   tftText(4,8,'SELECT MODE',CYAN,BLACK,1);
-  ['GAME','BLUETOOTH','SD CARD'].forEach((label,i) => {
-    const y = 42 + i*28, bg = i === sel ? BLUE : BLACK;
+  ['GAME','BLUETOOTH','SD CARD','MIC CHECK'].forEach((label,i) => {
+    const y = 36 + i*24, bg = i === sel ? BLUE : BLACK;
     fillRect(4,y-3,120,22,bg); tftText(12,y,label,WHITE,bg,1);
   });
   tftText(3,137,'RB0< RB1> RB2 OK',YELLOW,BLACK,1);
@@ -682,8 +682,8 @@ async function selectMode(){
   let sel = 0; uiModes(sel); menuResetButtons();
   for(;;){
     const k = await menuEvent();
-    if (k & 1){ sel = sel === 0 ? 2 : sel-1; uiModes(sel); }
-    else if (k & 2){ sel = sel === 2 ? 0 : sel+1; uiModes(sel); }
+    if (k & 1){ sel = sel === 0 ? 3 : sel-1; uiModes(sel); }
+    else if (k & 2){ sel = sel === 3 ? 0 : sel+1; uiModes(sel); }
     else if (k & 4){ menuResetButtons(); return sel; }
   }
 }
@@ -733,6 +733,82 @@ async function sdSongs(forGame){
     }
   }
 }
+/* ============================ mic_check.h ============================ */
+const MIC_BAR_X = 4, MIC_BAR_Y = 104, MIC_BAR_W = 120, MIC_BAR_H = 10, MIC_GRAY = 0x2104;
+const micBarPx = v => (v*MIC_BAR_W) >> 8;
+const num3 = v => String(v).padStart(3,'0');
+function micNearestNote(hz){
+  let best = 0, bestDiff = 0xFFFF;
+  for (let n=36;n<=104;n++){ const d = Math.abs(hz - noteHz(n)); if (d < bestDiff){ bestDiff = d; best = n; } }
+  const ref = noteHz(best);
+  let c = Math.trunc((hz-ref)*1731/ref); c = Math.max(-50, Math.min(50, c));
+  return [best, c];
+}
+function micBar(low,high,clip){
+  const a = micBarPx(low); let b = micBarPx(high);
+  if (b <= a) b = a+1; if (b > MIC_BAR_W) b = MIC_BAR_W;
+  if (a) fillRect(MIC_BAR_X,MIC_BAR_Y,a,MIC_BAR_H,MIC_GRAY);
+  fillRect(MIC_BAR_X+a,MIC_BAR_Y,b-a,MIC_BAR_H,clip?RED:GREEN);
+  if (b < MIC_BAR_W) fillRect(MIC_BAR_X+b,MIC_BAR_Y,MIC_BAR_W-b,MIC_BAR_H,MIC_GRAY);
+  fillRect(MIC_BAR_X+MIC_BAR_W/2,MIC_BAR_Y+MIC_BAR_H,1,3,WHITE);
+}
+function micScreen(){
+  tftFill(BLACK);
+  tftText(4,3,'MIC CHECK',CYAN,BLACK,2);
+  tftText(4,22,'MAX4466 OUT -> RA0',WHITE,BLACK,1);
+  tftText(106,46,'HZ',WHITE,BLACK,1);
+  tftText(4,93,'0',WHITE,BLACK,1); tftText(58,93,'128',WHITE,BLACK,1); tftText(106,93,'255',WHITE,BLACK,1);
+  tftText(4,148,'RB2/RC0 BACK',YELLOW,BLACK,1);
+}
+function micShow(hz,low,high,status,adcOk){
+  const mid = (low+high)>>1, pp = high-low;
+  tftText(4,38,gameNumber(hz),hz?WHITE:0x7BEF,BLACK,3);
+  if (hz){
+    const [note,cents] = micNearestNote(hz), c = Math.abs(cents);
+    tftText(4,66,noteName(note),YELLOW,BLACK,2);
+    tftText(100,70,(cents<0?'-':'+') + String(c).padStart(2,'0') + 'C',c<=15?GREEN:YELLOW,BLACK,1);
+  } else fillRect(4,66,124,16,BLACK);
+  micBar(low,high,status===3);
+  tftText(4,118,'MIN',WHITE,BLACK,1); tftText(26,118,num3(low),WHITE,BLACK,1);
+  tftText(66,118,'MAX',WHITE,BLACK,1); tftText(88,118,num3(high),WHITE,BLACK,1);
+  tftText(4,127,'MID',WHITE,BLACK,1); tftText(26,127,num3(mid),WHITE,BLACK,1);
+  tftText(66,127,'P-P',WHITE,BLACK,1); tftText(88,127,num3(pp),WHITE,BLACK,1);
+  let msg, color;
+  if (!adcOk){ msg='NO ADC DATA'; color=RED; }
+  else if (status===1){ msg='PITCH OK'; color=GREEN; }
+  else if (status===3){ msg='CLIP: TURN GAIN DN'; color=RED; }
+  else if (status===4){ msg='NO CLEAR PITCH'; color=YELLOW; }
+  else if (mid<20){ msg='OUT 0V: CHECK VCC'; color=RED; }
+  else if (mid>235){ msg='OUT 5V: CHECK GND'; color=RED; }
+  else if (mid<90||mid>166){ msg='MID FAR FROM 128'; color=YELLOW; }
+  else { msg='QUIET: BLOW NOW'; color=WHITE; }
+  tftText(4,137,msg.padEnd(19,' '),color,BLACK,1);
+  scoreDisplayWrite(hz);
+}
+async function micCheck(){
+  let ticks = 0, low = 255, high = 0, status = 2, hz = 0, any = false, last = performance.now();
+  micScreen(); menuResetButtons();
+  for(;;){
+    if ((await menuEvent()) & 0x0C) break;
+    if (performance.now() - last >= C.PITCH_SAMPLE_COUNT*1000/C.PITCH_SAMPLE_RATE){
+      last = performance.now();
+      pitchAnalyze(captureWindow(530));  /* auto modes: a slightly sharp C5 */
+      levelEl.value = pitch.high - pitch.low;
+      any = true;
+      low = Math.min(low,pitch.low); high = Math.max(high,pitch.high);
+      if (pitch.status === 1) hz = pitch.hz;
+      if (status !== 3 && (pitch.status === 3 || pitch.status === 1 || (pitch.status === 4 && status !== 1))) status = pitch.status;
+    }
+    if (++ticks >= 10){
+      ticks = 0;
+      if (!any){ low = 0; high = 0; }
+      micShow(hz,low,high,status,true);
+      low = 255; high = 0; status = 2; hz = 0; any = false;
+    }
+  }
+  scoreDisplayWrite(0); menuResetButtons();
+}
+
 async function firmwareMain(){
   scoreDisplayWrite(0);
   uiWelcome();
@@ -741,6 +817,7 @@ async function firmwareMain(){
     const mode = await selectMode();
     if (mode === 0) await sdSongs(true);
     else if (mode === 2) await sdSongs(false);
+    else if (mode === 3) await micCheck();
     else { uiMessage('BLUETOOTH','COMING SOON'); await waitKey(12); }
   }
 }

@@ -140,6 +140,7 @@ static const uint8_t *glyph(char c) {
     static const uint8_t less[5] = {0x08,0x14,0x22,0x41,0x00};
     static const uint8_t greater[5] = {0x00,0x41,0x22,0x14,0x08};
     static const uint8_t hash[5] = {0x14,0x7F,0x14,0x7F,0x14};
+    static const uint8_t plus[5] = {0x08,0x08,0x3E,0x08,0x08};
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
     if (c >= '0' && c <= '9') return font_digits[c - '0'];
     if (c >= 'A' && c <= 'Z') return font_upper[c - 'A'];
@@ -151,6 +152,7 @@ static const uint8_t *glyph(char c) {
     if (c == '<') return less;
     if (c == '>') return greater;
     if (c == '#') return hash;
+    if (c == '+') return plus;
     return space;
 }
 

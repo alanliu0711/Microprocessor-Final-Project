@@ -40,6 +40,26 @@ python tools/make_flash_song.py tools/output/love-story.json
 
 產生 `firmware/music_player/flash_song_data.h` 後，在 MPLAB 的 XC8 巨集定義加入 `SONG_SOURCE_FLASH=1` 再建置（或命令列加 `-DSONG_SOURCE_FLASH=1`）。遊戲程式只剩約 6 KB 空間，目前只放得下 `love-story`（5,972 byte，程式空間 79.7%）；其他三首超過 10 KB 放不下。SD 驅動在這個版本不會被呼叫，XC8 會列出 SD 函式「never called」的警告，屬正常。正式整合時改回 0，用 SD 卡曲庫。
 
+## 麥克風測試（MIC CHECK）
+模式選單第 4 項。每 0.2 秒更新一次，RB2 或 RC0 返回。
+- 大字：偵測到的頻率（Hz），TM1637 同步顯示；下面是最接近的音名和偏差幾音分（±15 音分內為綠色）。
+- 電平條：這 0.2 秒內 ADC 的最小值到最大值（0～255，中間刻度是 128）。安靜時應是 128 附近一條細線，吹奏時往兩邊張開；碰到 0 或 255 會變紅色。
+- MIN／MAX／MID／P-P：最小值、最大值、中點、峰對峰值。
+- 狀態列：
+
+|顯示|意思|處理|
+|---|---|---|
+|PITCH OK|抓到音高|—|
+|QUIET: BLOW NOW|有訊號但太小（P-P < 8）|吹大聲、靠近麥克風或把 MAX4466 增益調大|
+|CLIP: TURN GAIN DN|波形頂到 0 或 255|把 MAX4466 背面的增益旋鈕逆時針轉小|
+|NO CLEAR PITCH|有聲音但沒有穩定週期|換一個長音吹穩，或環境太吵|
+|OUT 0V: CHECK VCC|輸出一直接近 0 V|MAX4466 的 VCC 沒接或 OUT 接錯腳|
+|OUT 5V: CHECK GND|輸出一直接近 5 V|MAX4466 的 GND 沒接|
+|MID FAR FROM 128|靜態偏壓不在 2.5 V|檢查 MAX4466 是否接 5 V 供電、OUT 是否直接接 RA0|
+|NO ADC DATA|ADC 沒有產生取樣|韌體或時脈問題，回報給我|
+
+麥克風接線：MAX4466 VCC → 5 V、GND → GND、OUT → RA0（第 2 腳）。RA0 不需要其他元件。
+
 ## 虛擬螢幕：只用 PIC＋USB 轉 TTL 測遊戲
 以 `TFT_UART_MIRROR=1` 建置（通常一起加 `SONG_SOURCE_FLASH=1`）時，PIC 每次畫 TFT 都同時把指令經 EUSART 送到電腦，`build/game_sim.html` 按「連接 PIC（虛擬螢幕）」後畫出 **PIC 實際跑出來的畫面**，網頁的按鈕與鍵盤也會傳回 PIC。不需要 TFT、SD 卡、按鍵和麥克風。
 
