@@ -47,12 +47,14 @@ static const int8_t demo_sine[64] = {
     -42,-38,-33,-28,-23,-18,-12,-6
 };
 static uint16_t demo_phase;
-static void demo_fill(void) {
-    uint16_t inc = (uint16_t)(((uint32_t)game_debug.target_hz << 16) / PITCH_SAMPLE_RATE);
-    for (uint16_t i = 0; i < PITCH_SAMPLE_COUNT; ++i) {
-        audio_samples[i] = (uint8_t)(128 + (game_debug.target_hz ? demo_sine[demo_phase >> 10] : 0));
-        demo_phase += inc;
+static void demo_fill(void){
+    uint16_t inc=(uint16_t)(((uint32_t)game_debug.target_hz<<16)/PITCH_SAMPLE_RATE);
+    for(uint16_t i=0;i<PITCH_SAMPLE_COUNT;++i){
+        audio_samples[i]=(uint8_t)(128+(game_debug.target_hz?demo_sine[demo_phase>>10]:0));
+        demo_phase+=inc;
     }
+    audio_low=game_debug.target_hz?272U:512U;
+    audio_high=game_debug.target_hz?752U:512U;
 }
 #endif
 
@@ -83,7 +85,15 @@ static void game_pitch_service(void) {
         }
         return;
     }
-    if (!analyzing) { pitch_begin(&pitch_debug,audio_samples); analyzing=1; }
+    if(!analyzing){
+#if TFT_UART_MIRROR
+        if(!mirror_demo_tone&&audio_finish()){ game_capture_start(); return; }
+#else
+        if(audio_finish()){ game_capture_start(); return; }
+#endif
+        pitch_begin_range(&pitch_debug,audio_low,audio_high);
+        analyzing=1;
+    }
     if (!pitch_step(&pitch_debug,audio_samples)) return;
     ++game_debug_frames;
     duration=game_now()-capture_ms;
@@ -375,6 +385,13 @@ static bool game_read_next(uint16_t *offset,uint8_t event[4],uint32_t *deadline)
     return true;
 }
 
+static void game_stat_row(uint8_t y,const char *label,uint16_t val){
+    char value[6];
+    tft_text(4,y,label,WHITE,BLACK,1);
+    game_number(value,val);
+    tft_text(65,y,value,WHITE,BLACK,1);
+}
+
 static void game_round(const char *name,uint8_t index) {
     uint16_t offset=0,last_score=65535U;
     uint8_t event[4],held=0,field=1;
@@ -462,12 +479,9 @@ static void game_round(const char *name,uint8_t index) {
         tft_text(4,15,ended?"FINISHED":"STOPPED",CYAN,BLACK,2);
         game_number(value,game_debug.score);tft_text(4,48,value,YELLOW,BLACK,2);
         tft_text(96,40,grade,grade[0]=='S'?YELLOW:WHITE,BLACK,4);
-        tft_text(4,80,"TARGETS",WHITE,BLACK,1);
-        game_number(value,game_debug.targets);tft_text(65,80,value,WHITE,BLACK,1);
-        tft_text(4,96,"SCORED",WHITE,BLACK,1);
-        game_number(value,game_debug.passed);tft_text(65,96,value,WHITE,BLACK,1);
-        tft_text(4,108,"BEST",WHITE,BLACK,1);
-        game_number(value,record?game_debug.score:best);tft_text(65,108,value,WHITE,BLACK,1);
+        game_stat_row(80,"TARGETS",game_debug.targets);
+        game_stat_row(96,"SCORED",game_debug.passed);
+        game_stat_row(108,"BEST",record?game_debug.score:best);
         if (record) tft_text(100,108,"NEW!",YELLOW,BLACK,1);
         tft_text(4,124,"RB2 REPLAY",YELLOW,BLACK,1);
         tft_text(4,143,"RC0 BACK",YELLOW,BLACK,1);

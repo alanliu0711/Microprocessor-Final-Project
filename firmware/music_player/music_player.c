@@ -58,6 +58,7 @@ static volatile bool game_active = false;
 static volatile uint32_t game_elapsed_ms;
 static bool bt_user_stop=false;
 
+#if PLAYER_MODE_ENABLE
 static void Reset_Playback_Effects(void) {
     transpose_offset=0;
     tempo_percent=100;
@@ -65,6 +66,7 @@ static void Reset_Playback_Effects(void) {
     vibrato_step=0;
     duty_mode=0;
 }
+#endif
 
 // === MIDI ?? (0~127) ??????????? (??: 50us, 20kHz??) ===
 /* Q8 waveform period at 20 kHz for MIDI notes 40..107. The ISR
@@ -89,9 +91,8 @@ const int8_t vibrato_table[8] = {0, 1, 2, 1, 0, -1, -2, -1};
 // SD storage, TFT interface, and Bluetooth song transfer.
 #include "sd_music_storage.h"
 #include "tft_ui.h"
-#include "bluetooth_stream.h"
-/* Constant false when Bluetooth is left out, so its playback paths are not linked. */
 #if BLUETOOTH_ENABLE
+#include "bluetooth_stream.h"
 #define BT_PLAYBACK bluetooth_playback
 #else
 #define BT_PLAYBACK false
@@ -170,6 +171,7 @@ void All_Buzzers_Off(void) {
 // Buttons are active low: RB0 pitch, RB1 tempo, RB2 effect, RC0 pause/stop.
 // A second tap within 300 ms chooses the alternate action. A single tap
 // is committed when that window expires. A hold on RC0 for 2 seconds stops.
+#if PLAYER_MODE_ENABLE
 static void ui_playback_status(bool force);
 void Scan_All_Buttons(void) {
     static uint8_t previous = 0x07, stable = 0x07, debounce = 0;
@@ -243,6 +245,7 @@ void Scan_All_Buttons(void) {
         old_duty!=duty_mode || old_vibrato!=vibrato_enabled ||
         old_state!=current_state) ui_playback_status(false);
 }
+#endif
 
 void __interrupt(low_priority) ISR(void) {
     // 1. Timer0 (50us ??)??? 5 ?????????????
@@ -402,7 +405,9 @@ static const char *const mode_labels[]={"GAME",
 #if BLUETOOTH_ENABLE
     "BLUETOOTH",
 #endif
+#if PLAYER_MODE_ENABLE
     "SD CARD",
+#endif
 #if MIC_CHECK_ENABLE
     "MIC CHECK",
 #endif
@@ -411,7 +416,9 @@ static const uint8_t mode_ids[]={0,
 #if BLUETOOTH_ENABLE
     1,
 #endif
+#if PLAYER_MODE_ENABLE
     2,
+#endif
 #if MIC_CHECK_ENABLE
     3,
 #endif
@@ -471,60 +478,70 @@ static void ui_song(uint8_t index,uint8_t count,const char *name,uint8_t scroll)
     tft_text(7,143,"RC0 MODES",WHITE,BLACK,1);
 }
 
-static void ui_playing(const char *name) {
+#if PLAYER_MODE_ENABLE
+static void ui_status_line(uint8_t y,const char *text,uint16_t color){
+    tft_fill_rect(4,(uint8_t)(y-2U),120,10,BLACK);
+    tft_text(7,y,text,color,BLACK,1);
+}
+
+static void ui_playback_status(bool force){
+    static int8_t shown_pitch=127;
+    static uint8_t shown_speed=0,shown_duty=255,shown_vibrato=255,shown_state=255;
+    static const char *const duty_labels[3]={"DUTY 50%","DUTY 25%","DUTY 12%"};
+    if(force||shown_pitch!=transpose_offset){
+        char pitch[10]="PITCH +00";
+        uint8_t amount=(transpose_offset<0)?(uint8_t)(-transpose_offset):(uint8_t)transpose_offset;
+        pitch[6]=(transpose_offset<0)?'-':'+';
+        pitch[7]=(char)('0'+amount/10);
+        pitch[8]=(char)('0'+amount%10);
+        ui_status_line(55,pitch,WHITE);
+        shown_pitch=transpose_offset;
+    }
+    if(force||shown_speed!=tempo_percent){
+        char speed[11]="SPEED 000%";
+        speed[6]=(char)('0'+tempo_percent/100);
+        speed[7]=(char)('0'+(tempo_percent/10)%10);
+        speed[8]=(char)('0'+tempo_percent%10);
+        ui_status_line(70,speed,WHITE);
+        shown_speed=tempo_percent;
+    }
+    if(force||shown_vibrato!=(uint8_t)vibrato_enabled){
+        ui_status_line(85,vibrato_enabled?"VIBRATO ON":"VIBRATO OFF",WHITE);
+        shown_vibrato=(uint8_t)vibrato_enabled;
+    }
+    if(force||shown_duty!=duty_mode){
+        ui_status_line(100,duty_labels[duty_mode],WHITE);
+        shown_duty=duty_mode;
+    }
+    if(force||shown_state!=(uint8_t)current_state){
+        ui_status_line(118,current_state==STATE_PAUSED?"PAUSED":"PLAYING",CYAN);
+        shown_state=(uint8_t)current_state;
+    }
+}
+
+static void ui_playing(const char *name){
     tft_fill(BLACK);
     tft_text(7,7,"MUSIC",CYAN,BLACK,2);
     tft_text(7,32,name,WHITE,BLACK,1);
     ui_playback_status(true);
     tft_text(7,143,"RC0 PAUSE/HOLD STOP",YELLOW,BLACK,1);
 }
+#endif
 
-static void ui_playback_status(bool force) {
-    static int8_t shown_pitch=127;
-    static uint8_t shown_speed=0, shown_duty=255, shown_vibrato=255, shown_state=255;
-    char pitch[10]="PITCH +00";
-    uint8_t amount=(transpose_offset<0)?(uint8_t)(-transpose_offset):(uint8_t)transpose_offset;
-    pitch[6]=(transpose_offset<0)?'-':'+';
-    pitch[7]=(char)('0'+amount/10);
-    pitch[8]=(char)('0'+amount%10);
-    char speed[11]="SPEED 000%";
-    speed[6]=(char)('0'+tempo_percent/100);
-    speed[7]=(char)('0'+(tempo_percent/10)%10);
-    speed[8]=(char)('0'+tempo_percent%10);
-    static const char *const duty_labels[3]={"DUTY 50%","DUTY 25%","DUTY 12%"};
-    if (force || shown_pitch!=transpose_offset) {
-        tft_fill_rect(4,53,120,10,BLACK); tft_text(7,55,pitch,WHITE,BLACK,1);
-        shown_pitch=transpose_offset;
-    }
-    if (force || shown_speed!=tempo_percent) {
-        tft_fill_rect(4,68,120,10,BLACK); tft_text(7,70,speed,WHITE,BLACK,1);
-        shown_speed=tempo_percent;
-    }
-    if (force || shown_vibrato!=(uint8_t)vibrato_enabled) {
-        tft_fill_rect(4,83,120,10,BLACK);
-        tft_text(7,85,vibrato_enabled?"VIBRATO ON":"VIBRATO OFF",WHITE,BLACK,1);
-        shown_vibrato=(uint8_t)vibrato_enabled;
-    }
-    if (force || shown_duty!=duty_mode) {
-        tft_fill_rect(4,98,120,10,BLACK); tft_text(7,100,duty_labels[duty_mode],WHITE,BLACK,1);
-        shown_duty=duty_mode;
-    }
-    if (force || shown_state!=(uint8_t)current_state) {
-        tft_fill_rect(4,116,120,10,BLACK);
-        tft_text(7,118,current_state==STATE_PAUSED?"PAUSED":"PLAYING",CYAN,BLACK,1);
-        shown_state=(uint8_t)current_state;
-    }
+static void ui_wait_ack(void){
+    menu_reset_buttons();
+    while(!(menu_event()&(0x08U|0x04U))){}
+    menu_reset_buttons();
 }
 
-static void ui_error(uint8_t code) {
+static void ui_error(uint8_t code){
     char number[3]={(char)('0'+code/10),(char)('0'+code%10),0};
     ui_message("SD ERROR","CODE:");
     tft_text(48,70,number,RED,BLACK,1);
-    menu_reset_buttons();
-    while (!(menu_event() & (0x08U|0x04U))) { }
-    menu_reset_buttons();
+    ui_wait_ack();
 }
 
+#if PLAYER_MODE_ENABLE
 static bool ui_confirm_delete(const char *name) {
     tft_fill(BLACK);
     tft_text(5,14,"DELETE SONG?",RED,BLACK,2);
@@ -538,6 +555,7 @@ static bool ui_confirm_delete(const char *name) {
         if (key&4U) { menu_reset_buttons(); return true; }
     }
 }
+#endif
 
 static bool sd_prepare(void) {
     sd_music_status=0;
@@ -566,15 +584,16 @@ static bool sd_prepare(void) {
 #endif
 }
 
+#if PLAYER_MODE_ENABLE
 static void play_selected_song(void);
+#endif
 static void play_game(const char *name, uint8_t index);
 
 static void ui_sd_songs(bool for_game) {
     if (!sd_prepare()) { ui_error(sd_music_status); return; }
     uint8_t count;
     if (!sd_catalog_count(&count)) { ui_error(14); return; }
-    if (!count) { ui_message("SD SONGS","NO SONGS"); menu_reset_buttons();
-        while (!(menu_event() & (0x08U|0x04U))) { } menu_reset_buttons(); return; }
+    if (!count) { ui_message("SD SONGS","NO SONGS"); ui_wait_ack(); return; }
     uint8_t index=0, scroll=0, scroll_ticks=0;
     char name[17];
     if (!sd_catalog_entry(index,name)) { ui_error(14); return; }
@@ -586,6 +605,7 @@ static void ui_sd_songs(bool for_game) {
         if (key&1U) { index=(index==0)?(uint8_t)(count-1):(uint8_t)(index-1); scroll=0; }
         else if (key&2U) { index=(index+1U==count)?0:(uint8_t)(index+1); scroll=0; }
         else if (key&4U) {
+#if PLAYER_MODE_ENABLE
             uint8_t hold_ticks=0;
             while (!(PORTB&0x04U) && hold_ticks<100U) {
                 while (!tick_20ms_flag) { }
@@ -597,9 +617,7 @@ static void ui_sd_songs(bool for_game) {
                     ui_message("SD CARD","DELETING");
                     if (!sd_catalog_delete(index)) { ui_error(18); return; }
                     count--;
-                    if (!count) { ui_message("SD SONGS","NO SONGS");
-                        while (!(menu_event() & (0x08U|0x04U))) { }
-                        menu_reset_buttons(); return; }
+                    if (!count) { ui_message("SD SONGS","NO SONGS"); ui_wait_ack(); return; }
                     if (index>=count) index=count-1U;
                     scroll=scroll_ticks=0;
                     if (!sd_catalog_entry(index,name)) { ui_error(14); return; }
@@ -607,10 +625,16 @@ static void ui_sd_songs(bool for_game) {
                 ui_song(index,count,name,scroll);
                 continue;
             }
+#endif
             if (!sd_catalog_select(index)) { ui_error(14); return; }
             menu_reset_buttons();
+#if PLAYER_MODE_ENABLE
             if (for_game) play_game(name,index);
             else { ui_playing(name); play_selected_song(); }
+#else
+            (void)for_game;
+            play_game(name,index);
+#endif
             if (sd_music_status) ui_error(sd_music_status);
             menu_reset_buttons();
             return; // Playback finishes or long stop: return to mode menu.
@@ -627,6 +651,7 @@ static void ui_sd_songs(bool for_game) {
     }
 }
 
+#if BLUETOOTH_ENABLE
 static void ui_bluetooth_mode(void) {
     if (!sd_prepare()) { ui_error(sd_music_status); return; }
     bt_active=bt_done=bt_failed=false;
@@ -672,6 +697,8 @@ static void ui_bluetooth_mode(void) {
     bt_uart_off();
     menu_reset_buttons();
 }
+#endif
+#if PLAYER_MODE_ENABLE
 static void play_selected_song(void) {
     Reset_Playback_Effects();
     ui_playback_status(false);
@@ -757,6 +784,7 @@ static void play_selected_song(void) {
     is_playing=false;
     Reset_Playback_Effects();
 }
+#endif
 
 #include "game_runtime.h"
 #if MIC_CHECK_ENABLE
@@ -775,8 +803,12 @@ void main(void) {
     ui_welcome();
     for (;;) {
         uint8_t mode=ui_select_mode();
+#if PLAYER_MODE_ENABLE
         if (mode==2) ui_sd_songs(false);
         else if (mode==0) ui_sd_songs(true);
+#else
+        if (mode==0) ui_sd_songs(true);
+#endif
 #if MIC_CHECK_ENABLE
         else if (mode==3) mic_check();
 #endif

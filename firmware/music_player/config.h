@@ -40,6 +40,9 @@
 #ifndef MIC_CHECK_ENABLE
 #define MIC_CHECK_ENABLE (!BLUETOOTH_ENABLE)
 #endif
+#ifndef PLAYER_MODE_ENABLE
+#define PLAYER_MODE_ENABLE (!SONG_SOURCE_FLASH)
+#endif
 
 
 #ifndef GAME_MEDIAN_UPPER
@@ -80,10 +83,14 @@
 #define PITCH_COMPARE_COUNT 128U
 #define PITCH_MIN_HZ 126U
 #define PITCH_MAX_HZ 2400U
-#define PITCH_MIN_AMPLITUDE 8U /* Peak-to-peak, 8-bit ADC units. */
-#define PITCH_CLIP_LOW 1U
-#define PITCH_CLIP_HIGH 254U
-#define PITCH_YIN_THRESHOLD 38U /* Q8, approximately 0.15. */
+#define PITCH_MIN_AMPLITUDE 12U /* Peak-to-peak, 10-bit ADC units. */
+#define PITCH_CLIP_LOW 2U
+#define PITCH_CLIP_HIGH 1021U
+#define PITCH_YIN_THRESHOLD 51U /* Q8, approximately 0.20. */
+#define PITCH_HIGH_GAIN_EXIT 200U
+#define PITCH_HIGH_GAIN_ENTER 150U
+#define PITCH_DC_MIN 128U
+#define PITCH_DC_MAX 896U
 #define PITCH_WORK_CHUNK 16U /* Differences processed per main-loop service. */
 #define PITCH_CAPTURE_TIMEOUT_MS 100U
 

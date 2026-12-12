@@ -4,6 +4,9 @@
 #include "config.h"
 extern uint8_t audio_samples[PITCH_SAMPLE_COUNT];
 extern volatile uint8_t audio_ready;
+extern uint16_t audio_low;
+extern uint16_t audio_high;
 void audio_start(void);
 void audio_stop(void);
+uint8_t audio_finish(void);
 #endif

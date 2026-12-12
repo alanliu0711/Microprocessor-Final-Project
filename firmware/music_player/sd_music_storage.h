@@ -8,9 +8,11 @@
 #define MAX_SONGS 12U
 #define ENTRY_SIZE 32U
 #define ENTRY_BASE 16U
+#if !SONG_SOURCE_FLASH
 static uint8_t sector_buffer[512];
 static uint8_t sd_high_capacity;
 static uint32_t sd_capacity_sectors;
+#endif
 static uint32_t selected_start;
 static uint32_t selected_bytes;
 static uint32_t loaded_song_sector = 0xFFFFFFFFUL;
@@ -23,6 +25,7 @@ static uint8_t spi_transfer(uint8_t value) {
     PIR1bits.SSPIF = 0;
     return SSPBUF;
 }
+#if !SONG_SOURCE_FLASH
 static void sd_deselect(void) { LATCbits.LATC2 = 1; spi_transfer(0xFF); }
 static uint8_t sd_command(uint8_t command, uint32_t argument, uint8_t crc) {
     uint8_t response = 0xFF;
@@ -150,7 +153,15 @@ static void blank_catalog(void) {
     sector_buffer[0]='P'; sector_buffer[1]='M'; sector_buffer[2]='S'; sector_buffer[3]='1';
     sector_buffer[4]=1; sector_buffer[5]=0; put32(8,1);
 }
+static uint16_t sd_sector_crc(void){
+    uint16_t crc=0xA5A5U;
+    for(uint16_t i=0;i<512U;i++){
+        crc=(uint16_t)((crc<<1)|(crc>>15))^sector_buffer[i];
+    }
+    return crc;
+}
 #include "sd_catalog_validate.h"
+#endif
 #if SONG_SOURCE_FLASH
 /* No-SD build: one song in program memory, same event format as the card.
    Deleting and Bluetooth uploads need a card, so they report failure here. */
@@ -170,7 +181,9 @@ static bool sd_catalog_select(uint8_t index) {
     selected_bytes = sizeof(flash_song);
     return true;
 }
+#if PLAYER_MODE_ENABLE
 static bool sd_catalog_delete(uint8_t index) { (void)index; return false; }
+#endif
 static bool read_song_event(uint32_t offset, uint8_t event[4]) {
     if (offset + 4UL > sizeof(flash_song)) { sd_music_status = 13; return false; }
     for (uint8_t i = 0; i < 4; i++) event[i] = flash_song[(uint16_t)offset + i];
@@ -217,15 +230,10 @@ static bool sd_catalog_delete(uint8_t index) {
         next=get32(off+16)+(bytes>>9)+((bytes&511UL)!=0);
     }
     put32(8,next);
-    uint16_t checksum=0xA5A5U;
-    for (uint16_t i=0; i<512U; i++)
-        checksum=(uint16_t)((checksum<<1)|(checksum>>15)) ^ sector_buffer[i];
+    uint16_t checksum=sd_sector_crc();
     if (!valid_catalog() || !sd_write_block(0) || !sd_read_block(0) ||
         !valid_catalog() || sector_buffer[5]!=count-1U || get32(8)!=next) return false;
-    uint16_t readback=0xA5A5U;
-    for (uint16_t i=0; i<512U; i++)
-        readback=(uint16_t)((readback<<1)|(readback>>15)) ^ sector_buffer[i];
-    if (readback!=checksum) return false;
+    if (sd_sector_crc()!=checksum) return false;
     loaded_song_sector=0xFFFFFFFFUL;
     return true;
 }
