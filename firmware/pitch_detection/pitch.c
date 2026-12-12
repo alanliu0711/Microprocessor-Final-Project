@@ -1,7 +1,7 @@
 #include <xc.h>
 #include <stdint.h>
 
-#define _XTAL_FREQ 8000000UL
+#define _XTAL_FREQ 32000000UL
 #define SAMPLE_RATE 16000UL
 #define SAMPLE_COUNT 256u
 #define COMPARE_COUNT 128u
@@ -41,7 +41,7 @@ static void adc_init(void){
     CMCON=0x07;
     TRISAbits.TRISA0=1;
     ADCON1=0x0E; // AN0 analog; VDD and VSS as references
-    ADCON2=0x8D; // Right justified, 2 TAD acquisition, Fosc/16
+    ADCON2=0x8E; // Right justified, 2 TAD acquisition, Fosc/64 (2 us per TAD)
     ADCON0=0x01; // Channel AN0, ADC on
 }
 
@@ -50,7 +50,7 @@ static void uart_init(void){
     TXSTA=0x24; // Asynchronous TX, BRGH=1
     BAUDCONbits.BRG16=1;
     SPBRGH=0;
-    SPBRG=34; // 57600 baud nominal, about 57143 baud at 8 MHz
+    SPBRG=138; // 32 MHz/(4*(138+1)) = 57554 baud, nominal 57600
     RCSTA=0x80; // Serial port on; TX only in this prototype
 }
 
@@ -95,8 +95,8 @@ static void uart_wave(void){
 #endif
 
 static void capture_audio(void){
-    T2CON=0; // Timer2 off; prescaler and postscaler both 1:1
-    PR2=(uint8_t)(_XTAL_FREQ/4UL/SAMPLE_RATE-1UL); // 124 at 8 MHz
+    T2CON=0x01; // Timer2 off; prescaler 1:4, postscaler 1:1
+    PR2=(uint8_t)(_XTAL_FREQ/(4UL*4UL*SAMPLE_RATE)-1UL); // 124 at 32 MHz
     TMR2=0;
     PIR1bits.TMR2IF=0;
     T2CONbits.TMR2ON=1;
@@ -151,12 +151,14 @@ static uint16_t estimate_pitch(const uint8_t *audio){
 void main(void){
     static uint8_t quantized[SAMPLE_COUNT];
     OSCTUNEbits.PLLEN=0;
-    OSCCON=0x72; // 8 MHz internal oscillator
+    OSCCON=0x70; // Select 8 MHz internal oscillator on primary clock for 4x PLL.
     while(!OSCCONbits.IOFS){
     }
+    OSCTUNEbits.PLLEN=1; // Internal oscillator x4 = 32 MHz.
+    __delay_ms(5); // Allow the PLL to settle before starting peripherals.
     adc_init();
     uart_init();
-    uart_text("Pitch test: AN0, 16 kHz (YIN), 126-2400 Hz\r\n");
+    uart_text("Pitch test: AN0, 16 kHz (YIN), 126-2400 Hz, 32 MHz PLL\r\n");
 #if PITCH_DEBUG_WAVEFORM
     uint8_t batchesUntilWave=0;
 #endif

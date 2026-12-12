@@ -209,11 +209,13 @@
 
     let port;
     let opened = false;
+    let stage = '選擇COM埠';
     try {
       port = await navigator.serial.requestPort();
+      stage = '開啟COM埠';
       await port.open({ baudRate: 57600 });
       opened = true;
-      reader = port.readable.getReader();
+      stage = '初始化量測畫面';
       samples = [];
       hasMeasurement = false;
       pitchHistory=[];
@@ -230,30 +232,45 @@
       connection.textContent = '中斷連線';
       connection.disabled = false;
       status.textContent = '已連接，等待PIC傳送量測資料。';
-      const decoder = new TextDecoder();
-      let pending = '';
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        pending += decoder.decode(value, { stream: true });
-        const lines = pending.split('\n');
-        pending = lines.pop();
-        for (const line of lines) acceptLine(line.trim());
-        if (pending.length > 1024) pending = '';
+      stage = '讀取PIC資料';
+
+      while (port.readable) {
+        reader = port.readable.getReader();
+        const decoder = new TextDecoder();
+        let pending = '';
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            pending += decoder.decode(value, { stream: true });
+            const lines = pending.split('\n');
+            pending = lines.pop();
+            for (const line of lines) acceptLine(line.trim());
+            if (pending.length > 1024) pending = '';
+          }
+          break;
+        } catch (error) {
+          const recoverable = ['BufferOverrunError', 'BreakError', 'FramingError', 'ParityError'];
+          if (!port.readable || !recoverable.includes(error.name)) throw error;
+          status.textContent = `UART接收暫時中斷（${error.name}），等待PIC資料。`;
+        } finally {
+          reader.releaseLock();
+          reader = null;
+        }
       }
       status.textContent = '已中斷連線，保留最後的量測資料。';
     } catch (error) {
-      status.textContent = error.name === 'NotFoundError'
-        ? '尚未選擇COM埠。'
-        : '連線失敗或已拔除。確認COM埠沒有被其他序列埠終端佔用。';
+      if (stage === '選擇COM埠' && error.name === 'NotFoundError') {
+        status.textContent = '尚未選擇COM埠。';
+      } else {
+        status.textContent = `${stage}失敗（${error.name}）${error.message ? '：' + error.message : ''}`;
+      }
     } finally {
       if(pitchTimer!==null){
         clearInterval(pitchTimer);
         pitchTimer=null;
         drawPitch(performance.now());
       }
-      reader?.releaseLock();
-      reader = null;
       if (opened) await port.close().catch(() => {});
       connection.textContent = '連接USB轉TTL';
       connection.disabled = false;
