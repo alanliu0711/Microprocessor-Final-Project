@@ -1,0 +1,113 @@
+#include "game_core.h"
+#include <string.h>
+
+bool game_valid_header(const uint8_t event[4]) {
+    return event[0]==0x48 && event[1]==0x44 && event[2]==0xFD &&
+           event[3]>=1U && event[3]<=PLAYER_CHANNELS;
+}
+bool game_valid_event(const uint8_t event[4]) {
+    return event[2]==0U || event[2]==0xFEU || event[2]==0xFFU ||
+           (event[2]>=1U && event[2]<=PLAYER_CHANNELS && event[3]<=127U);
+}
+uint32_t game_event_delay(const uint8_t event[4]) {
+    uint16_t delay=((uint16_t)event[0]<<8)|event[1];
+    return ((uint32_t)delay*GAME_TEMPO_PERCENT)/100U;
+}
+
+uint8_t game_effective_note(uint8_t note, int8_t transpose) {
+    int16_t n;
+    if (!note || note > 127U) return 0;
+    n = (int16_t)note + transpose;
+    while (n <= (int16_t)PLAYER_LOW_NOTE_LIMIT) n += 12;
+    if (n > 107) n = 107;
+    return (uint8_t)n;
+}
+
+uint8_t game_middle_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose) {
+    uint8_t sorted[PLAYER_CHANNELS], count = 0, i, j, n;
+    for (i = 0; i < PLAYER_CHANNELS; ++i) {
+        n = game_effective_note(notes[i], transpose);
+        if (!n) continue;
+        j = count;
+        while (j && sorted[j-1] > n) { sorted[j] = sorted[j-1]; --j; }
+        sorted[j] = n; ++count;
+    }
+    if (!count) return 0;
+#if GAME_MEDIAN_UPPER
+    return sorted[count / 2U];
+#else
+    return sorted[(count - 1U) / 2U];
+#endif
+}
+
+uint16_t game_note_hz(uint8_t note) {
+    /* C4..B4 in milli-Hz, shifted by octaves before rounding. */
+    static const uint32_t octave[12] = {
+        261626UL,277183UL,293665UL,311127UL,329628UL,349228UL,
+        369994UL,391995UL,415305UL,440000UL,466164UL,493883UL
+    };
+    uint32_t value;
+    uint8_t oct;
+    if (note < 24U || note > 107U) return 0;
+    value = octave[note % 12U]; oct = note / 12U;
+    if (oct >= 5U) value <<= (oct - 5U);
+    else value >>= (5U - oct);
+    return (uint16_t)((value + 500UL) / 1000UL);
+}
+
+void game_reset(GameState *g) {
+    memset(g, 0, sizeof(*g));
+    g->feedback = 3;
+}
+
+static void close_target(GameState *g, uint32_t now) {
+    uint32_t duration = now - g->started_ms, eligible;
+    uint16_t points;
+    if (!g->target_hz || duration < GAME_MIN_TARGET_MS) return;
+    if (g->targets < 65535U) ++g->targets;
+    eligible = duration - GAME_ONSET_GRACE_MS;
+    if (g->hits < GAME_MIN_HITS) return;
+    if (g->credit_ms > eligible) g->credit_ms = eligible;
+    points = (uint16_t)((g->credit_ms * GAME_POINTS_PER_TARGET) / eligible);
+    if (points && g->passed < 65535U) ++g->passed;
+    if ((uint32_t)g->score + points > GAME_MAX_SCORE) g->score = GAME_MAX_SCORE;
+    else g->score += points;
+}
+
+void game_target(GameState *g, uint8_t note, uint32_t now) {
+    uint16_t hz;
+    if (g->target_note == note) return;
+    close_target(g, now);
+    g->target_note = note;
+    hz = game_note_hz(note);
+    g->target_hz = (hz >= PITCH_MIN_HZ && hz <= PITCH_MAX_HZ) ? hz : 0;
+    g->started_ms = g->last_sample_ms = now;
+    g->credit_ms = 0; g->hits = 0; g->heard_hz = 0;
+    ++g->generation;
+    g->feedback = g->target_hz ? 2 : 3;
+}
+
+void game_observe(GameState *g, uint16_t hz, uint32_t captured_ms, uint16_t generation) {
+    uint32_t delta, age, lower, upper;
+    if (generation != g->generation || captured_ms < g->last_sample_ms) return;
+    g->heard_hz = hz;
+    delta = captured_ms - g->last_sample_ms;
+    g->last_sample_ms = captured_ms;
+    age = captured_ms - g->started_ms;
+    if (!g->target_hz) { g->feedback = 3; return; }
+    if (!hz) { g->feedback = 2; return; }
+    lower = (uint32_t)g->target_hz * 1000UL / (1000U + GAME_TOLERANCE_PERMILLE);
+    upper = (uint32_t)g->target_hz * (1000U + GAME_TOLERANCE_PERMILLE) / 1000UL;
+    g->feedback = hz < lower ? -1 : (hz > upper ? 1 : 0);
+    if (g->feedback || age <= GAME_ONSET_GRACE_MS) return;
+    if (delta > age - GAME_ONSET_GRACE_MS) delta = age - GAME_ONSET_GRACE_MS;
+    if (delta > GAME_MAX_CREDIT_MS) delta = GAME_MAX_CREDIT_MS;
+    g->credit_ms += delta;
+    if (g->hits < 65535U) ++g->hits;
+}
+
+void game_finish(GameState *g, uint32_t now) {
+    close_target(g, now);
+    g->target_note = 0; g->target_hz = 0;
+    ++g->generation;
+}

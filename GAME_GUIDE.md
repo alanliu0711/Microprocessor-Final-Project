@@ -1,0 +1,47 @@
+# 直笛遊戲交接與 APPLY
+
+## 明天先做
+1. 在本資料夾開 PowerShell，執行 `.\test_game.ps1`，再執行 `.\build_game.ps1`。後者使用 XC8 4.00 與 PIC18Fxxxx_DFP 1.8.178，可用 -Compiler 和 -Dfp 指定實際安裝路徑。僅採用當次 exit 0 的 HEX。這次 XC8 在最小程式也回傳 1，留下的 .unverified 檔案供診斷。
+2. MPLAB X 選 PIC18F4520、XC8、最佳化 -O2。把本版整個 firmware/music_player 複製到自己的工程，以同一份目錄取代舊檔。在 Source Files 加入 music_player.c、game_core.c、pitch_engine.c、audio_capture.c、score_display.c。標頭放同目錄即可。整個工程只保留 music_player.c 的 main 與 config bits。排除 pitch.c、hc05_show.c 等獨立測試入口。Clean and Build 後核對 HEX 更新時間。
+3. 沿用原 TFT、SD、按鍵與 RD0–RD4 蜂鳴器。MAX4466 OUT 接 RA0（腳 2），麥克風放玩家附近，和蜂鳴器拉開。四位 TM1637 CLK 接 RA1（腳 3），DIO 接 RA2（腳 4），使用原測試模組的 5 V 與共地。所有腳號皆為 DIP-40。
+4. 插入已可播放的 PMS1 曲庫卡。RB2 進主選單，選 GAME，RB0／RB1 選曲，RB2 開始。RC0 短按暫停，再按繼續，長按結束。結算畫面 RB2 重玩、RC0 返回。SD CARD 仍可單獨播放。
+5. 同一首歌先只播放伴奏，記下誤得分，再靠近麥克風吹目標音。測試無聲、錯八度、正確音、暫停時分數是否凍結、重玩是否歸零。若只放伴奏也得分，先改擺位與增益。單麥克風無法辨別同頻率聲源。
+
+## 模組如何接
+|檔案|責任與介面|
+|---|---|
+|music_player.c、sd_music_storage.h|選單、PMS1 目錄與 512 B 區塊讀取。GAME 和 SD CARD 共用選歌。Timer2 每 50 µs 驅動五聲道，Timer1 提供毫秒與按鍵節拍。|
+|game_runtime.h|由播放器 include 一次。play_game 負責一局生命週期、事件期限、暫停、TFT 和結算。每次讓出主迴圈時間給 pitch_step。|
+|game_core.c|可獨立在電腦編譯。game_reset 開局，game_middle_note 收五個聲道，game_target 開關計分區間，game_observe 接受帶採樣時間與目標代號的頻率，game_finish 結算。相同目標延續為同一段。|
+|audio_capture.c|Timer3 + CCP2 啟動 AN0 ADC，高優先中斷存入 256 B 緩衝。audio_start 開一窗，audio_ready 後才讀，audio_stop 停止。|
+|pitch_engine.c|pitch_begin 檢查振幅與削波，反覆呼叫 pitch_step，完成後讀 hz/status。可替換分析器並沿用 game_observe。|
+|score_display.c|score_display_init、score_display_write 接整數分數。換顯示器只要保留這兩個入口。score_display_ack 提供最近一次傳輸的回應狀態。|
+
+## 共用 config.h 調參
+修改後重新建置。先只改一項並以同一首歌比較。下列組合為交付預設。
+
+|參數|值與調整方法|
+|---|---|
+|GAME_MEDIAN_UPPER|0。聲道按實際移調後音高排序，偶數取中間偏低；1 取偏高。休止聲道不參與。|
+|GAME_TRANSPOSE、PLAYER_LOW_NOTE_LIMIT|0 半音、57（A3）。移調後低於或等於門檻的音逐八度上移。影響實際伴奏與判分目標。|
+|GAME_TEMPO_PERCENT|100。這是延遲倍率，200 半速、50 倍速，支援 40–200。|
+|GAME_MIN_TARGET_MS、GAME_ONSET_GRACE_MS|180、60 ms。短於前者不計分；後者讓玩家起音，必須小於前者。|
+|GAME_MIN_HITS、GAME_MAX_CREDIT_MS|3 個命中窗、80 ms。提高前者可減少偶然命中，降低後者可限制稀疏判定的權重。|
+|GAME_POINTS_PER_TARGET、GAME_MAX_SCORE|10、9999。區段結束按命中時間占有效時間比例取整。通過最少命中數才計分。|
+|GAME_TOLERANCE_PERMILLE|29，約 ±50 cents。提高可放寬音準，上下界用頻率比。|
+|GAME_UI_INTERVAL_MS、GAME_TARGET_UI_MS|200、80 ms。一般欄位輪流刷新，目標變更優先。調高可減少 SPI 使用時間。|
+|GAME_STOP_HOLD_MS|2000 ms，支援 100–5000。|
+|PITCH_MIN_AMPLITUDE、PITCH_CLIP_LOW/HIGH|8、1／254，皆為 8-bit ADC 值。先用 Watch 看 pitch_debug.low/high。背景音峰對峰值超過門檻會進入辨識；玩家吹奏仍顯示 SILENT 才考慮降低門檻。經常 CLIP 先降低增益。|
+|PITCH_YIN_THRESHOLD|38/256。提高更容易接受週期候選；調整後重測跳八度與伴奏誤判。|
+|PITCH_MIN_HZ、PITCH_MAX_HZ|126、2400 Hz。超出範圍的目標不計分。擴大範圍前核對比較窗加最大 lag 是否能放進緩衝。|
+|PITCH_SAMPLE_RATE、PITCH_SAMPLE_COUNT、PITCH_COMPARE_COUNT|16000 Hz、256、128。每窗 16 ms。擷取索引依賴 256 點回繞，改點數需同步修改驅動。改取樣率要重算 ADC 轉換時間與 lag。|
+|PITCH_WORK_CHUNK、PITCH_CAPTURE_TIMEOUT_MS|每回合 16 個差值、100 ms。若排程落後可縮小每次工作量。ADC WAIT 表示超時重啟擷取。|
+|SCORE_DISPLAY_ENABLED、SCORE_DISPLAY_BRIGHTNESS|1、2。關閉設 0，TFT 仍可看分數。亮度範圍 0–7。|
+|SCORE_CLK_LAT/TRIS、SCORE_DIO_LAT/TRIS/PORT|對應 RA1、RA2，改腳時一起改 latch、方向與讀入腳位。DIO 釋放為輸入以讀 ACK。|
+|_XTAL_FREQ、PLAYER_CHANNELS、AUDIO_TICK_IE/IF|32 MHz、5、Timer2 中斷。這些綁定時脈與硬體，改動須一起檢查 SPI、取樣和方波週期。|
+|STORAGE_INCLUDE_SEED|0，使用已有歌曲的 PMS1 卡。1 會加入約 13 KB 種子曲並啟用原本的首次匯入條件，需確認連結空間。|
+
+## 除錯與驗證
+- Watch：game_debug.target_note/target_hz/heard_hz、hits、credit_ms、score，pitch_debug.status（1 有音高、2 靜音、3 削波、4 無週期、5 擷取超時），game_debug_frames、game_debug_max_late_ms、game_debug_max_analysis_ms、game_debug_capture_timeouts。SD ERROR 15 表示停用種子且需要已建曲庫，16 表示事件流有誤。
+- 電腦執行 `python tools/game_preview.py tools/output/stupid-song.json --csv build/targets.csv`，可對照時間、目標 MIDI、Hz 與可計分區段。此曲預設 193 個可計分區段。
+- 已測純 C 計分與辨識核心、兩種中位數政策、慢速播放、2,000 組聲部及四首 repo 歌曲。TFT 可讀性、五聲道實際時序、伴奏漏音、接線和七段顯示需上板。

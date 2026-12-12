@@ -1,6 +1,11 @@
 #include <xc.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
+#include "game_core.h"
+#include "pitch_engine.h"
+#include "audio_capture.h"
+#include "score_display.h"
 
 // === PIC18F4520 Configuration Bits ===
 #pragma config OSC = INTIO67    // ??????RA6/RA7 ???? I/O
@@ -15,10 +20,9 @@
 #pragma config LVP = OFF        // ??????? (?? RB5 ??? 6)
 #pragma config XINST = OFF
 
-#define _XTAL_FREQ 32000000UL
-#define MAX_HW_CHANNELS 5
+#define MAX_HW_CHANNELS PLAYER_CHANNELS
 #define TEST_ACTIVE_CHANNELS MAX_HW_CHANNELS
-#define LOW_NOTE_LIMIT 57U // A3 and lower are shifted up one octave in full-song mode.
+#define LOW_NOTE_LIMIT PLAYER_LOW_NOTE_LIMIT
 #define TEST_NOTE_MAX_MS 400U
 #define TEST_NOTE_GAP_MS 20U // Change to 10U or 30U for the next listening comparison.
 
@@ -32,9 +36,9 @@ typedef enum {
 volatile SystemState_t current_state = STATE_PLAY_MUSIC;
 
 // === ??????????? ===
-volatile uint16_t ch_full_period[MAX_HW_CHANNELS] = {0}; // ??????? (??: 50us)
-volatile uint16_t ch_high_ticks[MAX_HW_CHANNELS] = {0};  // ??????? (?????????)
-volatile uint16_t ch_counter[MAX_HW_CHANNELS] = {0};     // ??????
+volatile uint8_t ch_full_period[MAX_HW_CHANNELS] = {0}; // ??????? (??: 50us)
+volatile uint8_t ch_high_ticks[MAX_HW_CHANNELS] = {0};  // ??????? (?????????)
+volatile uint8_t ch_counter[MAX_HW_CHANNELS] = {0};     // ??????
 volatile uint16_t delay_ms_counter = 0;                  // ?????????
 volatile uint16_t note_gate_ms_counter[MAX_HW_CHANNELS] = {0};
 volatile uint8_t  tick_20ms_flag = 0;                    // 20ms ??????
@@ -47,6 +51,8 @@ uint8_t vibrato_step = 0;                  // ?? LFO ??
 uint8_t duty_mode = 0;                     // ????: 0=50%(??), 1=25%(??), 2=12.5%(?????)
 
 bool is_playing = false;
+static volatile bool game_active = false;
+static volatile uint32_t game_elapsed_ms;
 
 // === MIDI ?? (0~127) ??????????? (??: 50us, 20kHz??) ===
 const uint16_t midi_to_full_period[128] = {
@@ -68,7 +74,9 @@ const int8_t vibrato_table[8] = {0, 1, 2, 1, 0, -1, -2, -1};
 
 // === ?????????? 5 ??????? (?? 4-Byte ????) ===
 // Built-in source data for the first SD write: stupid-song.mid, five channels.
+#if STORAGE_INCLUDE_SEED
 #include "stupid_song_data.h"
+#endif
 #include "sd_music_storage.h"
 #include "tft_ui.h"
 
@@ -88,18 +96,15 @@ void Update_All_Channels_Pitch(void) {
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
         uint8_t note = base_notes[i];
         if (note == 0) {
-            INTCONbits.TMR0IE = 0;
+            AUDIO_TICK_IE = 0;
             ch_full_period[i] = 0;
             ch_high_ticks[i] = 0;
-            INTCONbits.TMR0IE = 1;
+            AUDIO_TICK_IE = 1;
             continue;
         }
 
         // 1. ????? (Transpose)
-        int16_t actual_note = (int16_t)note + transpose_offset;
-        while (actual_note <= LOW_NOTE_LIMIT) actual_note += 12;
-        if (actual_note < 24) actual_note = 24;
-        if (actual_note > 107) actual_note = 107;
+        uint8_t actual_note = game_effective_note(note, transpose_offset);
 
         // 2. ????????????????
         int16_t period = (int16_t)midi_to_full_period[actual_note] + vib_delta;
@@ -113,16 +118,16 @@ void Update_All_Channels_Pitch(void) {
             high_t = ((uint16_t)period / 5U) >> duty_mode;
         }
         if (high_t == 0) high_t = 1;
-        INTCONbits.TMR0IE = 0;
-        ch_full_period[i] = (uint16_t)period;
-        ch_high_ticks[i] = high_t;
-        INTCONbits.TMR0IE = 1;
+        AUDIO_TICK_IE = 0;
+        ch_full_period[i] = (uint8_t)period;
+        ch_high_ticks[i] = (uint8_t)high_t;
+        AUDIO_TICK_IE = 1;
     }
 }
 
 // === ??????? (?????????) ===
 void All_Buzzers_Off(void) {
-    INTCONbits.TMR0IE = 0;
+    AUDIO_TICK_IE = 0;
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
         note_gate_ms_counter[i] = 0;
         base_notes[i] = 0;
@@ -131,7 +136,7 @@ void All_Buzzers_Off(void) {
         ch_counter[i] = 0;
     }
     LATD |= 0x1F;
-    INTCONbits.TMR0IE = 1;
+    AUDIO_TICK_IE = 1;
 }
 
 // === 7 ??????? (? 20ms ???????????????) ===
@@ -203,38 +208,39 @@ void Scan_All_Buttons(void) {
     if (pitch_changed) Update_All_Channels_Pitch();
 }
 
-void __interrupt() ISR(void) {
+void __interrupt(low_priority) ISR(void) {
     // 1. Timer0 (50us ??)??? 5 ?????????????
-    if (INTCONbits.TMR0IF) {
-        INTCONbits.TMR0IF = 0;
-        TMR0L = 56;
+    if (AUDIO_TICK_IE && AUDIO_TICK_IF) {
+        AUDIO_TICK_IF = 0;
+    
 
-        for (uint8_t i = 0; i < TEST_ACTIVE_CHANNELS; i++) {
-            if (ch_full_period[i] > 0) {
-                uint16_t cnt = ++ch_counter[i];
-                if (cnt >= ch_full_period[i]) {
-                    ch_counter[i] = 0;
-                    LATD &= ~(1 << i);
-                } else if (cnt == ch_high_ticks[i]) {
-                    LATD |= (1 << i);
-                }
-            } else {
-                LATD |= (1 << i);
-            }
-        }
+        // Fixed masks and 8-bit counters keep the 20 kHz ISR short.
+#define VOICE_TICK(N, MASK) do { \
+    if (ch_full_period[N]) { \
+        if (++ch_counter[N] >= ch_full_period[N]) { \
+            ch_counter[N]=0; LATD &= (uint8_t)~(MASK); \
+        } else if (ch_counter[N] == ch_high_ticks[N]) LATD |= (MASK); \
+    } else LATD |= (MASK); \
+} while (0)
+        VOICE_TICK(0, 0x01U); VOICE_TICK(1, 0x02U); VOICE_TICK(2, 0x04U);
+        VOICE_TICK(3, 0x08U); VOICE_TICK(4, 0x10U);
+#undef VOICE_TICK
+
     }
 
     // 2. Timer1 (1ms ??)????? & 20ms ????
-    if (PIR1bits.TMR1IF) {
+    if (PIE1bits.TMR1IE && PIR1bits.TMR1IF) {
         PIR1bits.TMR1IF = 0;
         TMR1H = 0xFC;
         TMR1L = 0x18;
+
+        if (game_active && current_state == STATE_PLAY_MUSIC) ++game_elapsed_ms;
 
         // ??????????????????????????
         if (current_state == STATE_PLAY_MUSIC && delay_ms_counter > 0) {
             delay_ms_counter--;
         }
-        if (current_state == STATE_PLAY_MUSIC) {
+        if (current_state == STATE_PLAY_MUSIC && !game_active) {
             for (uint8_t i = 0; i < TEST_ACTIVE_CHANNELS; i++) {
                 if (note_gate_ms_counter[i] > 0 && --note_gate_ms_counter[i] == 0) {
                     base_notes[i] = 0;
@@ -255,6 +261,10 @@ void __interrupt() ISR(void) {
 }
 
 void System_Init(void) {
+    INTCONbits.GIE=0;
+    RCONbits.IPEN=1;
+    IPR1bits.TMR2IP=0;
+    IPR1bits.TMR1IP=0;
     OSCCONbits.IRCF = 0b111;    // ????? 8MHz
     OSCTUNEbits.PLLEN = 1;      // ?? 4x PLL -> Fosc = 32MHz
 
@@ -265,11 +275,12 @@ void System_Init(void) {
     TRISB = 0xFF;               // RB0~RB5 ??????
     INTCON2bits.RBPU = 0;       // ?? PORTB ???????
     TRISCbits.TRISC0 = 1;       // RC0 ???????? (?? 10k? ??)
-    // Timer0: 8-bit, 1:2 Prescaler -> 50us ??
-    T0CON = 0b11000000;
-    TMR0L = 56;
-    INTCONbits.TMR0IF = 0;
-    INTCONbits.TMR0IE = 1;
+    // Timer2: hardware auto-reload at 50 us. Timer0 remains available.
+    T0CON = 0;
+    PR2 = 99; TMR2 = 0; T2CON = 0x05; // Fosc/4 / 4 / 100 = 20 kHz, hardware auto-reload.
+
+    AUDIO_TICK_IF = 0;
+    AUDIO_TICK_IE = 1;
     // Timer1: 16-bit, 1:8 Prescaler -> 1ms ??
     T1CON = 0b10110001;
     TMR1H = 0xFC;
@@ -436,8 +447,9 @@ static bool sd_prepare(void) {
 }
 
 static void play_selected_song(void);
+static void play_game(const char *name);
 
-static void ui_sd_songs(void) {
+static void ui_sd_songs(bool for_game) {
     if (!sd_prepare()) { ui_error(sd_music_status); return; }
     uint8_t count;
     if (!sd_catalog_count(&count)) { ui_error(14); return; }
@@ -456,8 +468,8 @@ static void ui_sd_songs(void) {
         else if (key&4U) {
             if (!sd_catalog_select(index)) { ui_error(14); return; }
             menu_reset_buttons();
-            ui_playing(name);
-            play_selected_song();
+            if (for_game) play_game(name);
+            else { ui_playing(name); play_selected_song(); }
             if (sd_music_status) ui_error(sd_music_status);
             menu_reset_buttons();
             return; // Playback finishes or long stop: return to mode menu.
@@ -480,7 +492,7 @@ static void play_selected_song(void) {
     is_playing=true;
     current_state=STATE_PLAY_MUSIC;
     All_Buzzers_Off();
-    INTCONbits.TMR0IE=1;
+    AUDIO_TICK_IE=1;
         while (is_playing && (byte_idx + 3 < total_bytes)) {
             uint8_t event[4];
             if (!read_song_event(byte_idx, event)) { is_playing=false; break; }
@@ -523,14 +535,14 @@ static void play_selected_song(void) {
             if (ch_cmd >= 1 && ch_cmd <= TEST_ACTIVE_CHANNELS &&
                 note_data > 0 && base_notes[ch_cmd - 1] != 0) {
                 uint8_t channel = ch_cmd - 1;
-                INTCONbits.TMR0IE = 0;
+                AUDIO_TICK_IE = 0;
                 base_notes[channel] = 0;
                 ch_full_period[channel] = 0;
                 ch_high_ticks[channel] = 0;
                 ch_counter[channel] = 0;
                 note_gate_ms_counter[channel] = 0;
                 LATD |= (1 << channel);
-                INTCONbits.TMR0IE = 1;
+                AUDIO_TICK_IE = 1;
 
                 PIE1bits.TMR1IE = 0;
                 delay_ms_counter = TEST_NOTE_GAP_MS;
@@ -546,22 +558,26 @@ static void play_selected_song(void) {
             Execute_Packet(ch_cmd, note_data);
         }
     All_Buzzers_Off();
-    INTCONbits.TMR0IE=0;
+    AUDIO_TICK_IE=0;
     current_state=STATE_IDLE;
     is_playing=false;
 }
 
+#include "game_runtime.h"
+
 void main(void) {
     System_Init();
     sd_spi_setup();
-    INTCONbits.TMR0IE=0;
+    AUDIO_TICK_IE=0;
     current_state=STATE_IDLE;
     is_playing=false;
     tft_init();
+    score_display_init();
     ui_welcome();
     for (;;) {
         uint8_t mode=ui_select_mode();
-        if (mode==2) ui_sd_songs();
+        if (mode==2) ui_sd_songs(false);
+        else if (mode==0) ui_sd_songs(true);
         else {
             ui_message(mode==0?"GAME":"BLUETOOTH","COMING SOON");
             menu_reset_buttons();

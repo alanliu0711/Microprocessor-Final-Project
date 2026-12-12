@@ -5,8 +5,10 @@
 
 // Raw-card test layout. Sector 0 catalog; song data begins at sector 1.
 // This deliberately does not implement FAT. Only use a disposable card.
+#if STORAGE_INCLUDE_SEED
 #define SONG_BYTES ((uint16_t)sizeof(test_song_stream))
 #define SONG_SECTORS ((uint16_t)((SONG_BYTES + 511U) / 512U))
+#endif
 #define MAX_SONGS 12U
 #define ENTRY_SIZE 32U
 #define ENTRY_BASE 16U
@@ -58,6 +60,7 @@ static bool sd_read_block(uint32_t sector) {
     sd_deselect();
     return true;
 }
+#if STORAGE_INCLUDE_SEED
 static bool sd_write_block(uint32_t sector) {
     LATCbits.LATC2 = 0;
     if (sd_command(24, card_address(sector), 0x01) != 0) { sd_deselect(); return false; }
@@ -71,6 +74,7 @@ static bool sd_write_block(uint32_t sector) {
     sd_deselect();
     return i != 30000;
 }
+#endif
 static bool sd_initialize_card(void) {
     LATCbits.LATC2 = 1;
     __delay_ms(100);
@@ -134,19 +138,23 @@ static uint32_t get32(uint16_t offset) {
     return (uint32_t)sector_buffer[offset] | ((uint32_t)sector_buffer[offset+1] << 8) |
            ((uint32_t)sector_buffer[offset+2] << 16) | ((uint32_t)sector_buffer[offset+3] << 24);
 }
+#if STORAGE_INCLUDE_SEED
 static void put32(uint16_t offset, uint32_t value) {
     for (uint8_t i = 0; i < 4; i++) sector_buffer[offset+i] = (uint8_t)(value >> (8U*i));
 }
+#endif
 static bool previous_test_pattern(void) {
     for (uint16_t i = 0; i < 512; i++)
         if (sector_buffer[i] != (uint8_t)((i * 37U + 0x5AU) & 0xFFU)) return false;
     return true;
 }
+#if STORAGE_INCLUDE_SEED
 static void blank_catalog(void) {
     for (uint16_t i = 0; i < 512; i++) sector_buffer[i] = 0;
     sector_buffer[0]='P'; sector_buffer[1]='M'; sector_buffer[2]='S'; sector_buffer[3]='1';
     sector_buffer[4]=1; sector_buffer[5]=0; put32(8,1);
 }
+#endif
 static bool valid_catalog(void) {
     if (sector_buffer[0]!='P'||sector_buffer[1]!='M'||sector_buffer[2]!='S'||sector_buffer[3]!='1'||
         sector_buffer[4]!=1||sector_buffer[5]>MAX_SONGS) return false;
@@ -164,6 +172,7 @@ static bool valid_catalog(void) {
     return true;
 }
 static bool find_or_append_stupid_song(void) {
+#if STORAGE_INCLUDE_SEED
     if (!sd_read_block(0)) { sd_music_status=3; return false; }
     if (previous_test_pattern()) blank_catalog();
     if (!valid_catalog()) { sd_music_status=4; return false; }
@@ -215,6 +224,10 @@ static bool find_or_append_stupid_song(void) {
     if (!sd_write_block(0)) { sd_music_status=12; return false; }
     selected_start=start; selected_bytes=SONG_BYTES;
     return true;
+#else
+    sd_music_status=15; /* Seed disabled: use an existing nonempty PMS1 card. */
+    return false;
+#endif
 }
 static bool sd_catalog_count(uint8_t *count) {
     if (!sd_read_block(0) || !valid_catalog()) return false;
