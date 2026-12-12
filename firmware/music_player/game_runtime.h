@@ -13,6 +13,22 @@ static uint32_t capture_ms;
 static uint16_t capture_generation;
 static uint8_t analyzing;
 
+static void game_score_write(uint16_t value) {
+    score_display_write(value);
+#if TFT_UART_MIRROR
+    mirror_score(value);
+#endif
+}
+
+static bool game_rc0_down(void) {
+#if TFT_UART_MIRROR
+    mirror_poll();
+    return (mirror_buttons & 8U) != 0;
+#else
+    return !PORTCbits.RC0;
+#endif
+}
+
 static uint32_t game_now(void) {
     uint32_t now;
     uint8_t enabled=INTCONbits.GIEL;
@@ -22,15 +38,42 @@ static uint32_t game_now(void) {
     return now;
 }
 
+#if TFT_UART_MIRROR
+/* Demo input: the PIC writes a clean target tone into the sample buffer, so the
+   real pitch engine, scoring and screen run without a microphone. */
+static const int8_t demo_sine[64] = {
+    0,6,12,18,23,28,33,38,42,46,49,52,55,57,58,59,60,59,58,57,55,52,49,46,42,38,33,28,23,18,12,6,
+    0,-6,-12,-18,-23,-28,-33,-38,-42,-46,-49,-52,-55,-57,-58,-59,-60,-59,-58,-57,-55,-52,-49,-46,
+    -42,-38,-33,-28,-23,-18,-12,-6
+};
+static uint16_t demo_phase;
+static void demo_fill(void) {
+    uint16_t inc = (uint16_t)(((uint32_t)game_debug.target_hz << 16) / PITCH_SAMPLE_RATE);
+    for (uint16_t i = 0; i < PITCH_SAMPLE_COUNT; ++i) {
+        audio_samples[i] = (uint8_t)(128 + (game_debug.target_hz ? demo_sine[demo_phase >> 10] : 0));
+        demo_phase += inc;
+    }
+}
+#endif
+
 static void game_capture_start(void) {
     capture_ms=game_now();
     capture_generation=game_debug.generation;
     analyzing=0;
+#if TFT_UART_MIRROR
+    if (mirror_demo_tone) { audio_stop(); return; }
+#endif
     audio_start();
 }
 
 static void game_pitch_service(void) {
     uint32_t duration;
+#if TFT_UART_MIRROR
+    if (mirror_demo_tone && !audio_ready && !analyzing) {
+        if (game_now()-capture_ms < PITCH_SAMPLE_COUNT*1000UL/PITCH_SAMPLE_RATE) return;
+        demo_fill(); audio_ready=1;
+    }
+#endif
     if (!audio_ready) {
         if(game_now()-capture_ms>PITCH_CAPTURE_TIMEOUT_MS) {
             ++game_debug_capture_timeouts;
@@ -261,7 +304,7 @@ static void game_screen_field(uint8_t field,uint32_t now) {
 static void game_buttons(uint8_t *held_ticks,bool *long_stop) {
     if (!tick_20ms_flag) return;
     tick_20ms_flag=0;
-    if (!PORTCbits.RC0) {
+    if (game_rc0_down()) {
         if (*held_ticks<250U) ++*held_ticks;
         if ((uint16_t)*held_ticks*20U>=GAME_STOP_HOLD_MS && !*long_stop) {
             *long_stop=true; is_playing=false;
@@ -336,6 +379,9 @@ static void game_round(const char *name,uint8_t index) {
     uint16_t offset=0,last_score=65535U;
     uint8_t event[4],held=0,field=1;
     uint32_t deadline=GAME_LEAD_IN_MS,now,last_ui=0,last_target_ui=0,late;
+#if TFT_UART_MIRROR
+    uint32_t last_watch=0;
+#endif
     bool long_stop=false,ended=false;
     loaded_song_sector=0xFFFFFFFFUL;
     sd_music_status=0;
@@ -344,7 +390,7 @@ static void game_round(const char *name,uint8_t index) {
     game_debug_capture_timeouts=0;
     pitch_debug.status=0;
     game_screen(name);
-    score_display_write(0);
+    game_score_write(0);
     menu_reset_buttons();
     if(selected_bytes<8 || !read_song_event(0,event)) {sd_music_status=16;return;}
     if(!game_valid_header(event)) {sd_music_status=16;return;}
@@ -379,8 +425,19 @@ static void game_round(const char *name,uint8_t index) {
         game_target(&game_debug,
                     game_recorder_note(game_middle_note(base_notes,transpose_offset)),now);
         game_pitch_service();
+#if TFT_UART_MIRROR
+        if(now-last_watch>=500U) {
+            last_watch=now;
+            mirror_byte(MIRROR_SYNC); mirror_byte('W');
+            mirror_word(game_debug.target_hz); mirror_word(game_debug.heard_hz);
+            mirror_word(game_debug.score); mirror_word(game_debug.targets);
+            mirror_word(game_debug_frames); mirror_word(game_debug_max_analysis_ms);
+            mirror_word(game_debug_max_late_ms);
+            mirror_byte(pitch_debug.status); mirror_byte((uint8_t)game_debug.feedback);
+        }
+#endif
         if(game_debug.score!=last_score) {
-            last_score=game_debug.score;score_display_write(last_score);
+            last_score=game_debug.score;game_score_write(last_score);
         }
         if(now-last_target_ui>=GAME_TARGET_UI_MS) {
             last_target_ui=now;game_screen_field(0,now);
@@ -392,7 +449,7 @@ static void game_round(const char *name,uint8_t index) {
     now=ended?deadline:game_now();game_active=false;
     game_finish(&game_debug,now);
     All_Buzzers_Off();AUDIO_TICK_IE=0;current_state=STATE_IDLE;
-    score_display_write(game_debug.score);
+    game_score_write(game_debug.score);
     if(!sd_music_status) {
         char value[6],grade[2];
         uint16_t best=game_best_read(index);

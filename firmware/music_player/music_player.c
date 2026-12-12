@@ -329,7 +329,13 @@ void Execute_Packet(uint8_t ch_cmd, uint8_t note_data) {
 static uint8_t menu_previous=0x0F, menu_stable=0x0F, menu_debounce=0;
 
 static uint8_t menu_raw(void) {
+#if TFT_UART_MIRROR
+    /* Virtual-screen build: RC0 may be left unconnected, so only the PC drives it. */
+    mirror_poll();
+    return (uint8_t)(((PORTB & 0x07U) | 0x08U) & (uint8_t)~mirror_buttons);
+#else
     return (PORTB & 0x07U) | (PORTCbits.RC0 ? 0x08U : 0U);
+#endif
 }
 
 static void menu_reset_buttons(void) {
@@ -593,6 +599,7 @@ static void play_selected_song(void) {
 
 void main(void) {
     System_Init();
+    mirror_init();
     sd_spi_setup();
     AUDIO_TICK_IE=0;
     current_state=STATE_IDLE;

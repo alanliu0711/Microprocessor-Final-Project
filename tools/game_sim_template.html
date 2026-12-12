@@ -37,7 +37,13 @@
   #audio-gate { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 9; }
   #audio-gate button { font-size: 20px; padding: 16px 28px; }
 </style>
-<div id="audio-gate"><button class="plain" id="start">開機（啟用聲音）</button></div>
+<div id="audio-gate">
+  <div style="display:flex;flex-direction:column;gap:14px;align-items:center;max-width:440px;text-align:center">
+    <button class="plain" id="start">電腦模擬：開機（啟用聲音）</button>
+    <button class="plain" id="connect-pic">連接 PIC（虛擬螢幕）</button>
+    <p class="hint">連接 PIC：燒入 <code>TFT_UART_MIRROR=1</code> 的韌體，PIC 第 25 腳 TX 接 USB 轉 TTL 的 RX、第 26 腳 RX 接 TX、共地，115200 baud。畫面由 PIC 實際執行後傳過來。</p>
+  </div>
+</div>
 <main>
   <div>
     <h1>直笛遊戲 TFT 模擬器</h1>
@@ -75,6 +81,11 @@
       <label>伴奏音量 <input id="volume" type="range" min="0" max="100" value="35"></label>
       <label>PIC 分析延遲 <input id="delay" type="range" min="0" max="120" step="10" value="0"><output id="delay-out">0 ms</output></label>
       <p class="hint">PIC 每做完一窗 16 ms 取樣，要再花時間算 YIN。實機量到 <code>game_debug_max_analysis_ms</code> 後填進來，就能看判定變慢時的得分。</p>
+    </fieldset>
+    <fieldset id="pic-box" hidden>
+      <legend>PIC 連線</legend>
+      <p class="hint" id="pic-status">未連線</p>
+      <p class="hint">「吹奏輸入」在連線時：自動吹奏 = PIC 自己產生目標音送進真正的音高辨識；麥克風 = 用 PIC RA0 上的麥克風。其他選項不適用。</p>
     </fieldset>
     <fieldset>
       <legend>Watch（對應 MPLAB 的除錯變數）</legend>
@@ -152,6 +163,7 @@ let pressQueue = 0;
 function press(bit,down){
   if (down && !held[bit]) pressQueue |= bit;
   held[bit] = down;
+  if (remote) picSendButtons();
   document.querySelector(`.btn[data-key="${bit}"]`).classList.toggle('down',down);
 }
 document.querySelectorAll('.btn').forEach(b => {
@@ -165,8 +177,10 @@ addEventListener('keydown', e => { const k=KEYMAP[e.key]; if (k){ e.preventDefau
 addEventListener('keyup', e => { const k=KEYMAP[e.key]; if (k){ e.preventDefault(); press(k,false); } });
 
 /* 20 ms tick shared by menus and the game buttons, like Timer1 in the firmware. */
-const tick20 = () => new Promise(r => setTimeout(r,20));
-const sleep = ms => new Promise(r => setTimeout(r,ms));
+/* When a real PIC is connected the local firmware freezes: its timers never fire again. */
+let remote = false;
+const tick20 = () => new Promise(r => { if (!remote) setTimeout(r,20); });
+const sleep = ms => new Promise(r => { if (!remote) setTimeout(r,ms); });
 function menuResetButtons(){ pressQueue = 0; }
 async function menuEvent(){ await tick20(); const k = pressQueue; pressQueue = 0; return k; }
 async function waitKey(mask){ menuResetButtons(); for(;;){ const k = await menuEvent(); if (k & mask) { menuResetButtons(); return k; } } }
@@ -734,7 +748,69 @@ async function firmwareMain(){
 /* ============================ Side panel ============================ */
 const watch = document.getElementById('watch');
 const STATUS = ['分析中','有音高','靜音 SILENT','削波 CLIP','無週期'];
+/* ============================ Real PIC over Web Serial (tft_mirror.h) ============================ */
+let picWriter = null;
+const picWatch = {};
+const picStatus = () => document.getElementById('pic-status');
+function picSend(byte){ if (picWriter) picWriter.write(new Uint8Array([byte])).catch(() => {}); }
+function picSendButtons(){ picSend(0x80 | (held[1]?1:0) | (held[2]?2:0) | (held[4]?4:0) | (held[8]?8:0)); }
+function picSendMode(){ picSend(0x40 | (inputMode.value === 'mic' ? 0 : 1)); }
+const PACKET_LEN = {82:6, 67:8, 83:2, 87:16};  /* 'R' 'C' 'S' 'W' */
+const rx = [];
+let picPackets = 0;
+function picParse(){
+  for (;;){
+    while (rx.length && rx[0] !== 0xA5) rx.shift();
+    if (rx.length < 2) return;
+    const len = PACKET_LEN[rx[1]];
+    if (len === undefined){ rx.shift(); continue; }
+    if (rx.length < 2 + len) return;
+    const p = rx.splice(0, 2 + len), type = p[1], d = p.slice(2);
+    const w = i => (d[i] << 8) | d[i+1];
+    if (type === 82){ if (d[2] && d[3] && d[0]+d[2] <= W && d[1]+d[3] <= H) fillRect(d[0],d[1],d[2],d[3],w(4)); }
+    else if (type === 67) tftChar(d[0],d[1],String.fromCharCode(d[2]),w(3),w(5),d[7] || 1);
+    else if (type === 83) scoreDisplayWrite(w(0));
+    else Object.assign(picWatch,{target_hz:w(0),heard_hz:w(2),score:w(4),targets:w(6),frames:w(8),
+                                  max_analysis:w(10),max_late:w(12),status:d[14],feedback:(d[15]<<24)>>24});
+    picPackets++;
+  }
+}
+async function picConnect(){
+  if (!('serial' in navigator)){ alert('這個瀏覽器不支援 Web Serial，請用 Chrome 或 Edge。'); return; }
+  const port = await navigator.serial.requestPort();
+  await port.open({baudRate:115200});
+  remote = true;
+  document.getElementById('audio-gate').remove();
+  document.getElementById('pic-box').hidden = false;
+  tftFill(BLACK); scoreDisplayWrite(0);
+  picWriter = port.writable.getWriter();
+  picSendButtons(); picSendMode();
+  setInterval(() => { picSendButtons(); picSendMode(); }, 150);  /* resend in case the PIC dropped a byte */
+  setInterval(() => { picStatus().textContent = `已連線，收到 ${picPackets} 個畫面封包`; }, 500);
+  picStatus().textContent = '已連線，等待 PIC 畫面…（可按 PIC 重置鍵或重新上電）';
+  const reader = port.readable.getReader();
+  for (;;){
+    const {value, done} = await reader.read();
+    if (done) break;
+    for (const b of value) rx.push(b);
+    picParse();
+  }
+}
+document.getElementById('connect-pic').onclick = () => picConnect().catch(e => alert('連線失敗：' + e.message));
+
 function updateWatch(){
+  if (remote){
+    const STATUS_R = ['分析中','有音高','靜音 SILENT','削波 CLIP','無週期','ADC 逾時'];
+    const fbText = {'-1':'TOO LOW',0:'IN TUNE',1:'TOO HIGH',2:'NO PITCH',3:'REST/RANGE'}[picWatch.feedback];
+    const rows = picWatch.target_hz === undefined ? [['（PIC 進入遊戲後每 0.5 秒更新）','']] : [
+      ['game_debug.target_hz', picWatch.target_hz], ['game_debug.heard_hz', picWatch.heard_hz],
+      ['game_debug.feedback', `${picWatch.feedback} ${fbText||''}`], ['game_debug.score', picWatch.score],
+      ['game_debug.targets', picWatch.targets], ['pitch_debug.status', `${picWatch.status} ${STATUS_R[picWatch.status]||''}`],
+      ['game_debug_frames', picWatch.frames], ['game_debug_max_analysis_ms', picWatch.max_analysis],
+      ['game_debug_max_late_ms', picWatch.max_late]];
+    watch.innerHTML = rows.map(([k,v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+    return;
+  }
   const fbText = {'-1':'TOO LOW',0:'IN TUNE',1:'TOO HIGH',2:'NO PITCH',3:'REST/RANGE'}[G.feedback];
   const rows = [
     ['game_debug.target_note', G.target_note ? `${G.target_note}（${noteName(G.target_note).trim()}）` : '0'],
@@ -754,6 +830,7 @@ volEl.oninput = () => { if (master) master.gain.value = volEl.value/100*0.25; };
 gainEl.oninput = () => document.getElementById('gain-out').textContent = gainEl.value + '×';
 delayEl.oninput = () => document.getElementById('delay-out').textContent = delayEl.value + ' ms';
 inputMode.onchange = async () => {
+  if (remote){ picSendMode(); return; }
   if (inputMode.value === 'mic'){
     try { await micStart(); } catch (e){ alert('無法開啟麥克風：' + e.message); inputMode.value = 'auto'; }
   }

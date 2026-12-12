@@ -1,5 +1,6 @@
 #ifndef TFT_UI_H
 #define TFT_UI_H
+#include "tft_mirror.h"
 #define TFT_INVERT 0
 #define TFT_BGR 0
 #define TFT_COL_OFS 0
@@ -96,6 +97,9 @@ static void tft_fill_rect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c
     uint8_t hi = (uint8_t)(color >> 8), lo = (uint8_t)color;
     uint16_t n = (uint16_t)w * h;
     if (!w || !h) return;
+#if TFT_UART_MIRROR
+    mirror_rect(x, y, w, h, color);
+#endif
     tft_window(x, y, (uint8_t)(x + w - 1u), (uint8_t)(y + h - 1u));
     TFT_DC = 1; TFT_CS = 0;
     while (n--) { spi_write(hi); spi_write(lo); }
@@ -155,6 +159,9 @@ static void tft_char(uint8_t x, uint8_t y, char c, uint16_t fg, uint16_t bg, uin
     const uint8_t *g = glyph(c);
     uint8_t w = (uint8_t)(6u * scale), h = (uint8_t)(8u * scale);
     if (x + w > TFT_W || y + h > TFT_H) return;
+#if TFT_UART_MIRROR
+    mirror_char(x, y, c, fg, bg, scale);
+#endif
     tft_window(x, y, (uint8_t)(x + w - 1u), (uint8_t)(y + h - 1u));
     TFT_DC = 1; TFT_CS = 0;
     for (uint8_t row = 0; row < h; row++) {

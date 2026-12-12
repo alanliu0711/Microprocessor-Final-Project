@@ -21,6 +21,13 @@
 #define SONG_SOURCE_FLASH 0
 #endif
 
+/* 1: also send every TFT draw over EUSART (RC6/RC7) to build/game_sim.html, which
+   shows the screen and sends its buttons back. For testing on a bare PIC. */
+#ifndef TFT_UART_MIRROR
+#define TFT_UART_MIRROR 0
+#endif
+#define MIRROR_BAUD 115200UL
+
 #ifndef GAME_MEDIAN_UPPER
 #define GAME_MEDIAN_UPPER 0
 #endif

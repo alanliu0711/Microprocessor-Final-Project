@@ -40,6 +40,20 @@ python tools/make_flash_song.py tools/output/love-story.json
 
 產生 `firmware/music_player/flash_song_data.h` 後，在 MPLAB 的 XC8 巨集定義加入 `SONG_SOURCE_FLASH=1` 再建置（或命令列加 `-DSONG_SOURCE_FLASH=1`）。遊戲程式只剩約 6 KB 空間，目前只放得下 `love-story`（5,972 byte，程式空間 79.7%）；其他三首超過 10 KB 放不下。SD 驅動在這個版本不會被呼叫，XC8 會列出 SD 函式「never called」的警告，屬正常。正式整合時改回 0，用 SD 卡曲庫。
 
+## 虛擬螢幕：只用 PIC＋USB 轉 TTL 測遊戲
+以 `TFT_UART_MIRROR=1` 建置（通常一起加 `SONG_SOURCE_FLASH=1`）時，PIC 每次畫 TFT 都同時把指令經 EUSART 送到電腦，`build/game_sim.html` 按「連接 PIC（虛擬螢幕）」後畫出 **PIC 實際跑出來的畫面**，網頁的按鈕與鍵盤也會傳回 PIC。不需要 TFT、SD 卡、按鍵和麥克風。
+
+|PIC 腳|接到|
+|---|---|
+|25（RC6／TX）|USB 轉 TTL 的 RX|
+|26（RC7／RX）|USB 轉 TTL 的 TX（模組若有 5 V／3.3 V 跳線，選 5 V：RC7 是施密特輸入，3.3 V 可能讀不穩）|
+|GND|USB 轉 TTL 的 GND|
+
+- 115200 baud、8N1。畫面封包以 0xA5 開頭，格式寫在 `tft_mirror.h`；實測一局約占 115200 baud 的 5%。
+- 「吹奏輸入」選自動吹奏時，PIC 自己產生目標音寫進取樣緩衝，**真正的 YIN 辨識、計分與畫面更新都在 PIC 上跑**；選麥克風則用 RA0 上的 MAX4466。Watch 每 0.5 秒顯示 PIC 回報的 `game_debug_max_analysis_ms`、`max_late_ms` 等數值，可判斷 PIC 跑不跑得動。
+- 這個建置忽略實體 RC0（避免沒接上拉時浮接誤觸），只聽網頁的 RC0；RB0～RB2 實體按鍵仍可用。
+- 正式整合時設回 0，EUSART 留給藍牙。
+
 ## 電腦上的 TFT 模擬器
 不用上板就能看小螢幕畫面並玩完整一局：
 
