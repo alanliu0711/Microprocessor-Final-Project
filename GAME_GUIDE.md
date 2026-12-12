@@ -31,6 +31,21 @@
 
 最高分存在 PIC 內部 EEPROM（位址 0x10 起，每首 4 byte：歌曲起始區塊低 16 位元當簽章、分數），依選歌序號存放，斷電不會消失。只有**完整播完**才會更新；長按 RC0 中途結束不算。換卡或重寫曲庫後簽章不符，該首最高分自動歸零。打破紀錄時顯示 `NEW!`。
 
+## 建置版本與程式空間
+PIC18F4520 只有 32 KB 程式空間、1.5 KB RAM。v2.0 藍牙播放器＋遊戲已用到約 99%，所以各功能用建置選項切換：
+
+|建置|巨集|內容|程式／RAM|
+|---|---|---|---|
+|主電路正式版|（不加）|SD 曲庫、藍牙上傳串流、遊戲|99.0%／94.7%|
+|無 SD 測試版|`SONG_SOURCE_FLASH=1`|內建歌曲開頭、遊戲、MIC CHECK|97.2%／92.4%|
+|虛擬螢幕版|`SONG_SOURCE_FLASH=1 TFT_UART_MIRROR=1`|同上，畫面經 UART 送到電腦|99.8%／92.9%|
+
+- `BLUETOOTH_ENABLE`：預設在有 SD、沒有虛擬螢幕時為 1。藍牙需要 SD 卡和 EUSART，測試版自動關閉，選單不會出現 BLUETOOTH。
+- `MIC_CHECK_ENABLE`：預設只在沒有藍牙的版本開啟。遊戲＋藍牙＋MIC CHECK 合計超過 32 KB，SD 版加 MIC CHECK 也放不下。
+- `BT_SHARE_AUDIO_BUFFER`（固定 1）：藍牙的接收環形緩衝、封包與預讀快取共用麥克風的 `audio_samples`（256 byte）。藍牙模式不會同時收音，省下 228 byte RAM，否則合併後 RAM 不夠。
+- 遊戲的歌曲位移是 16 bit，超過 64 KB 的藍牙歌曲只玩前 64 KB。
+- 藍牙 UART 中斷設為低優先權（`IPR1bits.RCIP=0`），和 Timer1、Timer2 同一個向量；高優先權只給 ADC 取樣。
+
 ## 沒有 SD 卡時：歌曲放在 PIC flash
 用一顆 PIC 單獨測遊戲、手邊沒有 SD 卡時，以 `SONG_SOURCE_FLASH=1` 建置。歌曲改從程式記憶體讀，選單、遊戲、畫面與按鍵流程完全相同，選單裡只有這一首歌。
 
@@ -38,7 +53,7 @@
 python tools/make_flash_song.py tools/output/love-story.json
 ```
 
-產生 `firmware/music_player/flash_song_data.h` 後，在 MPLAB 的 XC8 巨集定義加入 `SONG_SOURCE_FLASH=1` 再建置（或命令列加 `-DSONG_SOURCE_FLASH=1`）。遊戲程式只剩約 6 KB 空間，目前只放得下 `love-story`（5,972 byte，程式空間 79.7%）；其他三首超過 10 KB 放不下。SD 驅動在這個版本不會被呼叫，XC8 會列出 SD 函式「never called」的警告，屬正常。正式整合時改回 0，用 SD 卡曲庫。
+產生 `firmware/music_player/flash_song_data.h` 後，在 MPLAB 的 XC8 巨集定義加入 `SONG_SOURCE_FLASH=1` 再建置（或命令列加 `-DSONG_SOURCE_FLASH=1`）。合併 v2.0 藍牙播放器後程式空間只剩約 1 KB，所以預設只存歌曲開頭 800 byte（約 26 秒，後面接結束標記）；`--max-bytes N` 可調整，超過約 1.6 KB 就放不下。SD 驅動在這個版本不會被呼叫，XC8 會列出 SD 函式「never called」的警告，屬正常。正式整合時改回 0，用 SD 卡曲庫。
 
 ## 麥克風測試（MIC CHECK）
 模式選單第 4 項。每 0.2 秒更新一次，RB2 或 RC0 返回。
@@ -123,7 +138,6 @@ Start-Process msedge build\game_sim.html
 |SCORE_DISPLAY_ENABLED、SCORE_DISPLAY_BRIGHTNESS|1、2。關閉設 0，TFT 仍可看分數。亮度範圍 0–7。|
 |SCORE_CLK_LAT/TRIS、SCORE_DIO_LAT/TRIS/PORT|對應 RA1、RA2，改腳時一起改 latch、方向與讀入腳位。DIO 釋放為輸入以讀 ACK。|
 |_XTAL_FREQ、PLAYER_CHANNELS、AUDIO_TICK_IE/IF|32 MHz、5、Timer2 中斷。這些綁定時脈與硬體，改動須一起檢查 SPI、取樣和方波週期。|
-|STORAGE_INCLUDE_SEED|0，使用已有歌曲的 PMS1 卡。1 會加入約 13 KB 種子曲並啟用原本的首次匯入條件，需確認連結空間。|
 
 ## 除錯與驗證
 - Watch：game_debug.target_note/target_hz/heard_hz、hits、credit_ms、score，pitch_debug.status（1 有音高、2 靜音、3 削波、4 無週期、5 擷取超時），game_debug_frames、game_debug_max_late_ms、game_debug_max_analysis_ms、game_debug_capture_timeouts。SD ERROR 15 表示停用種子且需要已建曲庫，16 表示事件流有誤。

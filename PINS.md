@@ -24,7 +24,7 @@
 
 整合前請先看這份。**新增或更動任何腳位、計時器、中斷前，先更新這張表，並告知組員。**
 
-狀態：**實測** = 已在實機驗證；**編譯** = 程式已寫好、尚未實機整合；**規劃** = 尚未寫程式。
+狀態：**實測** = 已在實機驗證；**原型** = 獨立測試，尚未整合；**規劃** = 尚未寫程式。
 
 ## 腳位
 
@@ -46,8 +46,8 @@
 | 19～22 | RD0～RD3 | 蜂鳴器聲道 1～4 | 輸出 | music_player | 實測 |
 | 23 | RC4/SDI | SPI MISO（只有 SD） | 輸入 | music_player | 實測 |
 | 24 | RC5/SDO | SPI MOSI：**SD 與 TFT 共用** | 輸出 | music_player | 實測 |
-| 25 | RC6/TX | 經電平轉換接 HC-05 RXD；尚未接入播放器 | 輸出 | bluetooth_test | 獨立實測 |
-| 26 | RC7/RX | 經電平轉換接 HC-05 TXD；尚未接入播放器 | 輸入 | bluetooth_test | 獨立實測 |
+| 25 | RC6/TX | 經電平轉換接 HC-05 RXD；整合收歌已實測 | 輸出 | music_player、bluetooth_test | 整合實測 |
+| 26 | RC7/RX | 經電平轉換接 HC-05 TXD；整合收歌已實測 | 輸入 | music_player、bluetooth_test | 整合實測 |
 | 27 | RD4 | 蜂鳴器聲道 5 | 輸出 | music_player | 實測 |
 | 28 | RD5 | TFT CS（經電平轉換） | 輸出 | music_player | 實測 |
 | 29 | RD6 | TFT DC | 輸出 | music_player | 實測 |
@@ -70,7 +70,7 @@ TM1637 獨立測試暫借 RD0／RD1 作 CLK／DIO，與正式播放器的蜂鳴�
 | Timer2 | 16 kHz 取樣節拍（輪詢，原型寫法） | pitch_detection |
 | Timer3、CCP1、CCP2 | **空**（建議給麥克風取樣，見下方） | |
 | MSSP（SPI） | SD、TFT 共用，皆為 mode 0、Fosc/64 | music_player |
-| EUSART | HC-05 9600 baud 短指令已獨立實測；pitch 原型也使用 TX 除錯，整合時須統一用途 | bluetooth_test、pitch_detection |
+| EUSART | HC-05 9600 baud 整首歌收發已實測。pitch 原型使用 TX 除錯，遊戲整合時須統一用途 | music_player、bluetooth_test、pitch_detection |
 | ADC | AN0 麥克風 | pitch_detection |
 
 ## SD 與 TFT 的 SPI 接線
@@ -97,15 +97,17 @@ TM1637 獨立測試暫借 RD0／RD1 作 CLK／DIO，與正式播放器的蜂鳴�
 
 ## 單顆 PIC 整合評估
 
-結論：**可以**，但下列幾點要先處理。數字為 2026-12-12 以 XC8 v3.00 `-O2` 編譯目前 TFT＋SD＋播放整合版 `music_player.c` 的結果；整合版的選單、SD 讀取與播放流程已由專案使用者實機確認。
+結論：**可以**，但下列幾點要先處理。數字為 2026-12-12 以 XC8 v3.00 `-O2` 編譯 v2.0 TFT＋SD＋藍牙整合版 `music_player.c` 的結果；整合版的選單、SD 讀取與播放流程已由專案使用者實機確認。
 
 | 項目 | 現況 | 處理方式 |
 | --- | --- | --- |
-| 程式空間 32 KB | 已用 75.8%，其中約 13 KB 是內建測試歌曲 | 歌曲改由藍牙寫入 SD 後即可移除內建陣列 |
-| RAM 1536 B | 整合版 769 B（含 SD 512 B 緩衝）；pitch 原型另需 768 B，合計已超過可安全使用的量 | pitch 改成直接存 8-bit 取樣（ADC 左對齊、只讀 ADRESH），只需 256 B |
+| 程式空間 32 KB | 已用 59.4%（XC8 v3.00、-O2）；內建測試歌陣列已移除 | 保留空間給遊戲後續整合 |
+| RAM 1536 B | 藍牙整合版約 1123 B 靜態資料（含 SD 512 B、UART 64 B、播放快取 128 B）；pitch 原型另需 768 B，合計已超過可安全使用的量 | pitch 改成直接存 8-bit 取樣（ADC 左對齊、只讀 ADRESH），只需 256 B |
 | CPU | Timer0 每 50 µs（400 個指令週期）中斷一次，五聲道迴圈佔用比例未量測 | 在 ISR 進出時拉高／拉低一支空腳，用示波器或電表量佔空比 |
 | 取樣準確度 | pitch 原型在主迴圈輪詢 Timer2，會被 50 µs 中斷打斷，取樣時間不均 | 改用 Timer3 + CCP2 特殊事件觸發，由硬體定時啟動 ADC |
 | ADC 時脈 | 原型已於 32 MHz 改設為 `ADCON2 = 0x8E`（`Fosc/64`，`TAD = 2 µs`，高於下限 0.7 µs） | 整合時沿用 `Fosc/32` 或 `Fosc/64` |
 | TFT 更新 | 500 kHz 下全螢幕約 1 秒；選單只在播放前後繪製，選曲長名稱才定時滑動 | 播放時避免持續重畫；後續加入更多動態畫面時再量測影響 |
 | 兩個七段顯示器 | 目前選單改由 TFT 顯示；七段方案尚未整合 | 若後續仍要加七段，需另配腳位或使用 74HC595 |
 | 藍牙接收 | SD 寫一個區塊可能花數十到數百 ms，期間 UART 只有 2 byte 緩衝 | 每收滿 512 B 回覆一次 ACK 再傳下一塊，接收用中斷搭配環形緩衝 |
+
+v2.0 藍牙歌曲傳輸使用 SD 已寫入區塊作播放前緩衝（門檻 4096 B），不是在 PIC RAM 配置 4 KiB。HC-05 經電平轉換接 RC6/RC7，與 SD/TFT 的 SPI 腳及五個蜂鳴器腳沒有新衝突；TM1637 獨立測試仍暫借 RD0/RD1，不能按原接法直接加入播放器。

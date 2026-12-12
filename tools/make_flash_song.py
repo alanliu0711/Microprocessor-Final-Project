@@ -3,27 +3,33 @@
 Build with -DSONG_SOURCE_FLASH=1 to play this song from PIC program memory
 instead of the SD card, e.g. to test the game on a bare PIC.
 
-Usage:  python tools/make_flash_song.py [tools/output/love-story.json]
-The game firmware leaves about 10 KB of program memory: love-story (6 KB) fits.
+Usage:  python tools/make_flash_song.py [song.json] [--max-bytes N]
+--max-bytes keeps only the opening of the song (whole events, then an end
+marker). The v2.0 player with the game leaves only a few KB of program memory,
+so the default build stores the first part of love-story.
 """
 import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIMIT = 9000  # bytes of event data that still link next to the game firmware
+DEFAULT_MAX = 800  # about 26 s; fits beside the v2.0 player, game, MIC CHECK and virtual screen
 
 
 def main():
-    src = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'tools/output/love-story.json'
+    args = sys.argv[1:]
+    limit = DEFAULT_MAX
+    if '--max-bytes' in args:
+        i = args.index('--max-bytes'); limit = int(args[i + 1]); del args[i:i + 2]
+    src = Path(args[0]) if args else ROOT / 'tools/output/love-story.json'
     events = json.loads(src.read_text(encoding='utf-8'))['events']
+    if len(events) * 4 > limit:
+        events = events[:limit // 4 - 1] + [[0, 0xFE, 0]]   # opening part + end of song
     data = bytearray()
     for delay, channel, note in events:
         data += bytes([delay >> 8, delay & 255, channel, note])
     if data[:3] != b'HD\xfd':
         raise SystemExit('missing HD header')
-    if len(data) > LIMIT:
-        raise SystemExit(f'{src.name} is {len(data)} bytes; at most {LIMIT} fit beside the game')
     name = src.stem[:15]
     rows = [', '.join(f'0x{b:02X}' for b in data[i:i+16]) for i in range(0, len(data), 16)]
     out = ROOT / 'firmware/music_player/flash_song_data.h'

@@ -9,11 +9,9 @@ static bool valid_catalog(void) {
         uint16_t off = ENTRY_BASE + (uint16_t)i * ENTRY_SIZE;
         uint32_t start = get32((uint16_t)(off+16));
         uint32_t bytes = get32((uint16_t)(off+20));
-        if (bytes < 4UL || bytes > 65532UL || (bytes & 3UL) ||
-            start < previous_end || start >= next) return false;
-        uint32_t blocks = (bytes + 511UL) / 512UL;
-        if (blocks > next - start) return false;
-        previous_end = start + blocks;
+        uint32_t end = start + (bytes+511UL)/512UL;
+        if (bytes==0 || (bytes&3) || start<previous_end || end>next || end<start) return false;
+        previous_end = end;
     }
     return true;
 }

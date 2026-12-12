@@ -10,11 +10,6 @@
 #if PLAYER_CHANNELS != 5 || PLAYER_LOW_NOTE_LIMIT < 39
 #error The unrolled five-voice 8-bit waveform engine requires five channels and a low-note limit >=39
 #endif
-/* Existing PMS1 cards remain playable. Disable the 13 KB seed to fit the game. */
-#ifndef STORAGE_INCLUDE_SEED
-#define STORAGE_INCLUDE_SEED 0
-#endif
-
 /* 1: play the song in flash_song_data.h (tools/make_flash_song.py) instead of
    the SD card, for testing the game on a PIC without a card. */
 #ifndef SONG_SOURCE_FLASH
@@ -27,6 +22,25 @@
 #define TFT_UART_MIRROR 0
 #endif
 #define MIRROR_BAUD 115200UL
+
+/* Bluetooth buffers share audio_samples (256 B): needed for RAM when the game is linked. */
+#define BT_SHARE_AUDIO_BUFFER 1
+
+/* Bluetooth upload/streaming needs the SD card and the EUSART, so it is left out of the
+   no-SD and virtual-screen test builds. */
+#ifndef BLUETOOTH_ENABLE
+#if SONG_SOURCE_FLASH || TFT_UART_MIRROR
+#define BLUETOOTH_ENABLE 0
+#else
+#define BLUETOOTH_ENABLE 1
+#endif
+#endif
+/* MIC CHECK microphone test (about 2.4 KB). Game + Bluetooth + MIC CHECK do not all fit in
+   32 KB, so by default it is only in builds without Bluetooth. */
+#ifndef MIC_CHECK_ENABLE
+#define MIC_CHECK_ENABLE (!BLUETOOTH_ENABLE)
+#endif
+
 
 #ifndef GAME_MEDIAN_UPPER
 #define GAME_MEDIAN_UPPER 0

@@ -1,26 +1,24 @@
-# 主機端 MIDI 工具
+# 主機端歌曲工具
 
-目前完成**非藍牙測試流程**：MIDI 轉成四 byte 歌曲事件 JSON，再產生 C 陣列。主機轉譯與 PIC 的事件格式相同；目前整合測試把 `stupid-song` 陣列放在 `firmware/music_player/stupid_song_data.h`，由 PIC 寫進 SD 並從 SD 播放。藍牙傳送選項只有主機端試驗，PIC 尚未實作接收。
+主機先將 MIDI 轉成四 byte 事件 JSON，再經 HC-05 藍牙序列埠傳給 PIC。正式播放器不使用 C 陣列貼歌測試。
 
-## 檔案
+| 路徑 | 用途 |
+| --- | --- |
+| `translate.py` | MIDI → 1～5 聲道 JSON；合併同一時間、同一音高的重複開音／關音事件 |
+| `send_song_bt.py` | 分包傳送、CRC16、偏移量確認與斷線後續傳 |
+| `play_sim.py` | 電腦端試聽事件流；需 `numpy`、`sounddevice` |
+| `midi/` | 範例原始 MIDI |
+| `output/` | 已轉譯的範例 JSON；重新轉譯會覆蓋同名 JSON |
 
-- `translate.py`：讀取 MIDI，以動態分配方式產生 1～5 聲道事件 JSON；另保留尚未整合的序列埠傳送選項。
-- `json_to_c_test.py`：將 JSON 轉成 `const uint8_t test_song_stream[]` 文字。
-- `play_sim.py`：桌面播放模擬，可試聽歌曲事件與調整播放效果。
-- `midi/`：原始 MIDI；`output/`：轉譯 JSON 與 C 陣列，保留各首測試曲資料。
-
-## 使用
-
-在 `tools/` 資料夾執行：
+在 `tools/` 目錄執行：
 
 ```powershell
-python translate.py midi/green_flower_china.mid 5
-python json_to_c_test.py output/green_flower_china.json
-python play_sim.py output/green_flower_china.json
+python -m pip install mido pyserial
+python translate.py midi/star.mid 5
+python send_song_bt.py output/star.json --dry-run
+python send_song_bt.py output/star.json --port COM8
 ```
 
-若要更換目前韌體測試曲，需更新 `../firmware/music_player/stupid_song_data.h` 的事件陣列，並處理 SD 目錄中的同名歌曲；詳見播放器 README。轉譯需安裝 `mido`，序列埠傳送試驗需 `pyserial`，桌面試聽需 `numpy`、`sounddevice`。
+PIC 應先進入 `BLUETOOTH` 並顯示 `WAIT PC`。`COM8` 請換成 Windows 配對 HC-05 後顯示的**傳出**連接埠。曲庫若已有同名但內容不同的歌，先在 PIC 的 SD 選單刪除舊歌，或在傳送命令加 `--name 另一名稱`。斷線重連由同一次執行的腳本處理；PIC 斷電後未完成工作階段不會保留。
 
-## 後續
-
-藍牙接收、傳輸緩衝、錯誤檢查，以及 PIC 端歌曲儲存尚未整合；目前的主機軟體完成範圍限於非藍牙的轉譯與測試資料流程。
+`translate.py` 另外保留早期直接從主機串列埠送事件的試驗模式；正式流程使用 `send_song_bt.py`。詳細協定與 SD 曲庫格式見 [播放器說明](../firmware/music_player/README.md)。

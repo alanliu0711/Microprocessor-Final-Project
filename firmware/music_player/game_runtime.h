@@ -392,6 +392,8 @@ static void game_round(const char *name,uint8_t index) {
     game_screen(name);
     game_score_write(0);
     menu_reset_buttons();
+    /* Game offsets are 16-bit; v2.0 Bluetooth songs may be longer, so play the first 64 KB. */
+    if(selected_bytes>65532UL) selected_bytes=65532UL;
     if(selected_bytes<8 || !read_song_event(0,event)) {sd_music_status=16;return;}
     if(!game_valid_header(event)) {sd_music_status=16;return;}
     offset=4;
