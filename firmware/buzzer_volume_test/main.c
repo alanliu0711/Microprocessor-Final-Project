@@ -20,8 +20,9 @@ static volatile uint8_t period_floor, period_fraction, fraction_carry;
 static volatile uint8_t full_period, high_ticks, counter;
 static volatile uint8_t skip_mode, cycle_counter;
 
-/* Q8 periods at 20 kHz from the original player: C4, C5, C6, C7. */
-static const uint16_t test_notes[] = {19570, 9785, 4892, 2446};
+/* Change only this parameter, then rebuild and program. */
+#define VOLUME_MODE 0
+#define TEST_PERIOD_Q8 9785U /* C5, approximately 523.25 Hz */
 
 void __interrupt(low_priority) ISR(void)
 {
@@ -64,14 +65,6 @@ static void System_Init(void)
     INTCONbits.GIEH = 1;
 }
 
-static void Buzzer_Off(void)
-{
-    PIE1bits.TMR2IE = 0;
-    full_period = 0;
-    counter = 0;
-    BUZZER = 1;
-}
-
 static void Buzzer_Set(uint16_t period_q8, uint8_t duty_shift, uint8_t skip)
 {
     PIE1bits.TMR2IE = 0;
@@ -89,34 +82,23 @@ static void Buzzer_Set(uint16_t period_q8, uint8_t duty_shift, uint8_t skip)
     PIE1bits.TMR2IE = 1;
 }
 
-static void Test(uint16_t note, uint8_t duty_shift, uint8_t skip)
-{
-    Buzzer_Set(note, duty_shift, skip);
-    __delay_ms(1000);
-    __delay_ms(1000);
-    Buzzer_Off();
-    __delay_ms(500);
-}
-
 void main(void)
 {
     System_Init();
-    __delay_ms(1000);
-    while (1) {
-        for (uint8_t i = 0; i < 4; i++) {
-            uint16_t note = test_notes[i];
-            Test(note, 1, 0); /* Original 50% duty */
-            Test(note, 2, 0); /* 25% duty */
-            Test(note, 3, 0); /* 12.5% duty */
-            Test(note, 8, 0); /* One 50 us tick */
-            Test(note, 1, 1); /* Play one of two cycles */
-            Test(note, 1, 3); /* Play one of four cycles */
-            Test(note, 1, 0); /* Reference */
-            __delay_ms(1000);
-            __delay_ms(1000);
-        }
-        __delay_ms(1000);
-        __delay_ms(1000);
-        __delay_ms(1000);
-    }
+#if VOLUME_MODE == 0
+    Buzzer_Set(TEST_PERIOD_Q8, 1, 0);
+#elif VOLUME_MODE == 1
+    Buzzer_Set(TEST_PERIOD_Q8, 2, 0);
+#elif VOLUME_MODE == 2
+    Buzzer_Set(TEST_PERIOD_Q8, 3, 0);
+#elif VOLUME_MODE == 3
+    Buzzer_Set(TEST_PERIOD_Q8, 8, 0);
+#elif VOLUME_MODE == 4
+    Buzzer_Set(TEST_PERIOD_Q8, 1, 1);
+#elif VOLUME_MODE == 5
+    Buzzer_Set(TEST_PERIOD_Q8, 1, 3);
+#else
+#error Invalid VOLUME_MODE
+#endif
+    while (1) { }
 }
