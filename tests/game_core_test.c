@@ -51,6 +51,8 @@ int main(void) {
         game_note_name(80,name); CHECK(!strcmp(name,"G#5 SOL#"));
         game_note_name(83,name); CHECK(!strcmp(name,"B5 SI   "));
         game_note_name(0,name);  CHECK(!strcmp(name,"        "));
+        game_note_name(11,name); CHECK(!strcmp(name,"        "));
+        game_note_name(12,name); CHECK(!strcmp(name,"C0 DO   "));
         for (i=1;i<120;++i) { game_note_name((uint8_t)i,name); CHECK(strlen(name)==GAME_NOTE_NAME_LEN); }
         CHECK(game_hz_to_note(0)==0);
         CHECK(game_hz_to_note(523)==72 && game_hz_to_note(440)==69 && game_hz_to_note(988)==83);

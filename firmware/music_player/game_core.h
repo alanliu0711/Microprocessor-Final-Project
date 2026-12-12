@@ -19,7 +19,7 @@ uint8_t game_recorder_note(uint8_t note);
 uint8_t game_pitch_lane_half_steps(uint16_t hz);
 /* Nearest MIDI note on the lane scale (54..99); 0 for no pitch. */
 uint8_t game_hz_to_note(uint16_t hz);
-/* "C5 DO", "G#5 SOL#": always 8 characters, space padded; blank for 0. */
+/* "C5 DO", "G#5 SOL#": always 8 characters, space padded; blank below C0. */
 #define GAME_NOTE_NAME_LEN 8U
 void game_note_name(uint8_t note, char out[GAME_NOTE_NAME_LEN + 1U]);
 /* Result grade from score against the scored maximum: S A B C D, '-' if none. */

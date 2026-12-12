@@ -92,7 +92,7 @@ void game_note_name(uint8_t note, char out[GAME_NOTE_NAME_LEN + 1U]) {
         "DO","DO#","RE","RE#","MI","FA","FA#","SOL","SOL#","LA","LA#","SI"
     };
     uint8_t i = 0, k, pitch;
-    if (note && note <= 119U) {
+    if (note >= 12U && note <= 119U) { /* octave 0..8 only */
         pitch = note % 12U;
         for (k = 0; letter[pitch][k]; ++k) out[i++] = letter[pitch][k];
         out[i++] = (char)('0' + note / 12U - 1U);

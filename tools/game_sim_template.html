@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>直笛遊戲 TFT 模擬器</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1d2327; color: #e8eef1; font: 15px system-ui, "Microsoft JhengHei", sans-serif; }
+  main { display: flex; flex-wrap: wrap; gap: 28px; padding: 24px; justify-content: center; align-items: flex-start; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #9fb0b8; margin: 0 0 16px; font-size: 13px; }
+  .board { background: #0d5c2e; border-radius: 14px; padding: 18px; box-shadow: 0 6px 24px #0008; }
+  .tft-frame { background: #111; padding: 10px 10px 14px; border-radius: 6px; }
+  #tft { display: block; width: 384px; height: 480px; image-rendering: pixelated; background: #000; }
+  .seg-wrap { margin-top: 14px; display: flex; align-items: center; gap: 10px; }
+  #seg { background: #0b0b0b; border-radius: 4px; }
+  .seg-label { font-size: 12px; color: #b9d7c4; }
+  .buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  .btn { user-select: none; touch-action: none; border: 0; border-radius: 50%; width: 64px; height: 64px; margin: auto;
+         background: radial-gradient(circle at 35% 30%, #666, #222); color: #fff; font-weight: 700; cursor: pointer;
+         box-shadow: 0 3px 0 #000; }
+  .btn.down { transform: translateY(2px); box-shadow: 0 1px 0 #000; background: radial-gradient(circle at 35% 30%, #888, #333); }
+  .btn-cap { text-align: center; font-size: 12px; color: #b9d7c4; margin-top: 4px; }
+  .panel { width: 380px; display: flex; flex-direction: column; gap: 14px; }
+  fieldset { border: 1px solid #3a4a52; border-radius: 8px; padding: 10px 14px 12px; margin: 0; }
+  legend { color: #9fd3c7; padding: 0 6px; }
+  label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 6px 0; }
+  select, input[type=range] { flex: 1; max-width: 200px; }
+  select { background: #263036; color: #e8eef1; border: 1px solid #3a4a52; border-radius: 4px; padding: 4px; }
+  button.plain { background: #00786c; border: 0; color: #fff; border-radius: 6px; padding: 7px 12px; cursor: pointer; font: inherit; }
+  button.plain.on { background: #b3412e; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+  td { padding: 2px 0; } td:last-child { text-align: right; color: #ffe27a; font-family: Consolas, monospace; }
+  meter { width: 100%; height: 14px; }
+  .hint { font-size: 12px; color: #9fb0b8; line-height: 1.6; margin: 4px 0 0; }
+  kbd { background: #2d383e; border-radius: 3px; padding: 0 5px; border: 1px solid #44545c; font-size: 12px; }
+  #audio-gate { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 9; }
+  #audio-gate button { font-size: 20px; padding: 16px 28px; }
+</style>
+<div id="audio-gate"><button class="plain" id="start">開機（啟用聲音）</button></div>
+<main>
+  <div>
+    <h1>直笛遊戲 TFT 模擬器</h1>
+    <p class="sub">128×160 畫面放大 3 倍；字型、座標、判分與韌體相同。</p>
+    <div class="board">
+      <div class="tft-frame"><canvas id="tft" width="128" height="160"></canvas></div>
+      <div class="seg-wrap"><canvas id="seg" width="200" height="56"></canvas><span class="seg-label">TM1637<br>分數</span></div>
+      <div class="buttons">
+        <div><button class="btn" data-key="1">RB0</button><div class="btn-cap">← 上一個</div></div>
+        <div><button class="btn" data-key="2">RB1</button><div class="btn-cap">→ 下一個</div></div>
+        <div><button class="btn" data-key="4">RB2</button><div class="btn-cap">Enter 確定</div></div>
+        <div><button class="btn" data-key="8">RC0</button><div class="btn-cap">空白 暫停／長按停</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <fieldset>
+      <legend>吹奏輸入</legend>
+      <label>來源
+        <select id="input-mode">
+          <option value="auto">自動吹奏：完全準確</option>
+          <option value="mic">電腦麥克風（吹直笛）</option>
+          <option value="flat">自動吹奏：低半音</option>
+          <option value="octave">自動吹奏：高八度</option>
+          <option value="sloppy">自動吹奏：一半時間準</option>
+          <option value="silent">不吹</option>
+        </select>
+      </label>
+      <label>麥克風增益 <input id="gain" type="range" min="1" max="40" value="8"><output id="gain-out">8×</output></label>
+      <label>ADC 振幅 <meter id="level" min="0" max="255" low="8" high="240" optimum="120"></meter></label>
+      <p class="hint">自動吹奏把目標音直接送進與 PIC 相同的 YIN 辨識，用來看畫面與計分流程。選麥克風後瀏覽器會詢問權限；建議戴耳機，否則喇叭的伴奏也會被收進去（實機也有同樣的問題）。</p>
+    </fieldset>
+    <fieldset>
+      <legend>模擬設定</legend>
+      <label>伴奏音量 <input id="volume" type="range" min="0" max="100" value="35"></label>
+      <label>PIC 分析延遲 <input id="delay" type="range" min="0" max="120" step="10" value="0"><output id="delay-out">0 ms</output></label>
+      <p class="hint">PIC 每做完一窗 16 ms 取樣，要再花時間算 YIN。實機量到 <code>game_debug_max_analysis_ms</code> 後填進來，就能看判定變慢時的得分。</p>
+    </fieldset>
+    <fieldset>
+      <legend>Watch（對應 MPLAB 的除錯變數）</legend>
+      <table id="watch"></table>
+    </fieldset>
+    <p class="hint">鍵盤：<kbd>←</kbd> RB0　<kbd>→</kbd> RB1　<kbd>Enter</kbd> RB2　<kbd>空白</kbd> RC0（按住 2 秒結束）</p>
+  </div>
+</main>
+<script>
+'use strict';
+const SIM = /*__SIM_DATA__*/null;
+const C = SIM.config;
+
+/* ============================== TFT (tft_ui.h) ============================== */
+const W = 128, H = 160;
+const BLACK=0x0000, WHITE=0xFFFF, RED=0xF800, GREEN=0x07E0, BLUE=0x001F, YELLOW=0xFFE0, CYAN=0x07FF;
+const fb = new Uint16Array(W*H);
+let fbDirty = true;
+function fillRect(x,y,w,h,color){
+  for (let j=y;j<y+h && j<H;j++) for (let i=x;i<x+w && i<W;i++) fb[j*W+i]=color;
+  fbDirty = true;
+}
+const tftFill = c => fillRect(0,0,W,H,c);
+function glyph(c){ c = c.toUpperCase(); return SIM.font[c] || [0,0,0,0,0]; }
+function tftChar(x,y,ch,fg,bg,scale){
+  const g = glyph(ch), w = 6*scale, h = 8*scale;
+  if (x+w > W || y+h > H) return;
+  for (let row=0;row<h;row++){
+    const bit = 1 << Math.floor(row/scale);
+    for (let col=0;col<w;col++){
+      const gc = Math.floor(col/scale);
+      fb[(y+row)*W + x+col] = (gc<5 && (g[gc] & bit)) ? fg : bg;
+    }
+  }
+  fbDirty = true;
+}
+function tftText(x,y,s,fg,bg,scale){ for (const ch of s){ tftChar(x,y,ch,fg,bg,scale); x += 6*scale; } }
+
+const tftCanvas = document.getElementById('tft'), tctx = tftCanvas.getContext('2d');
+const image = tctx.createImageData(W,H);
+function paint(){
+  if (fbDirty){
+    for (let i=0;i<W*H;i++){
+      const p = fb[i];
+      image.data[i*4]   = ((p>>11)&31)*255/31;
+      image.data[i*4+1] = ((p>>5)&63)*255/63;
+      image.data[i*4+2] = (p&31)*255/31;
+      image.data[i*4+3] = 255;
+    }
+    tctx.putImageData(image,0,0);
+    fbDirty = false;
+  }
+  updateWatch();
+  requestAnimationFrame(paint);
+}
+
+/* ============================ TM1637 (score_display.c) ============================ */
+const segCanvas = document.getElementById('seg'), sctx = segCanvas.getContext('2d');
+const SEG_DIGITS = [0x3F,0x06,0x5B,0x4F,0x66,0x6D,0x7D,0x07,0x7F,0x6F];
+function scoreDisplayWrite(value){
+  const digits = [];
+  for (let i=4;i>0;i--){ digits[i-1] = SEG_DIGITS[value%10]; value = Math.floor(value/10); }
+  sctx.fillStyle = '#0b0b0b'; sctx.fillRect(0,0,200,56);
+  digits.forEach((bits,d) => {
+    const ox = 12 + d*46, oy = 6, l = 22, t = 5;
+    const segs = [[ox+t,oy,l,t],[ox+l+t,oy+t,t,l],[ox+l+t,oy+2*t+l,t,l],[ox+t,oy+2*l+2*t,l,t],
+                  [ox,oy+2*t+l,t,l],[ox,oy+t,t,l],[ox+t,oy+l+t,l,t]];
+    segs.forEach((s,k) => { sctx.fillStyle = (bits>>k)&1 ? '#ff3b2f' : '#2a1210'; sctx.fillRect(...s); });
+  });
+}
+
+/* ============================ Buttons (menu_raw) ============================ */
+const held = {1:false,2:false,4:false,8:false};
+let pressQueue = 0;
+function press(bit,down){
+  if (down && !held[bit]) pressQueue |= bit;
+  held[bit] = down;
+  document.querySelector(`.btn[data-key="${bit}"]`).classList.toggle('down',down);
+}
+document.querySelectorAll('.btn').forEach(b => {
+  const bit = +b.dataset.key;
+  b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); press(bit,true); });
+  b.addEventListener('pointerup', () => press(bit,false));
+  b.addEventListener('pointercancel', () => press(bit,false));
+});
+const KEYMAP = {ArrowLeft:1, ArrowRight:2, Enter:4, ' ':8};
+addEventListener('keydown', e => { const k=KEYMAP[e.key]; if (k){ e.preventDefault(); if (!e.repeat) press(k,true); } });
+addEventListener('keyup', e => { const k=KEYMAP[e.key]; if (k){ e.preventDefault(); press(k,false); } });
+
+/* 20 ms tick shared by menus and the game buttons, like Timer1 in the firmware. */
+const tick20 = () => new Promise(r => setTimeout(r,20));
+const sleep = ms => new Promise(r => setTimeout(r,ms));
+function menuResetButtons(){ pressQueue = 0; }
+async function menuEvent(){ await tick20(); const k = pressQueue; pressQueue = 0; return k; }
+async function waitKey(mask){ menuResetButtons(); for(;;){ const k = await menuEvent(); if (k & mask) { menuResetButtons(); return k; } } }
+
+/* ============================ Buzzers (Update_All_Channels_Pitch) ============================ */
+let actx = null, master = null;
+const voices = [];
+const waves = {};
+function pulseWave(duty){
+  if (waves[duty]) return waves[duty];
+  const n = 48, re = new Float32Array(n), im = new Float32Array(n);
+  for (let k=1;k<n;k++){ re[k] = 2/(k*Math.PI)*Math.sin(2*Math.PI*k*duty); im[k] = 2/(k*Math.PI)*(1-Math.cos(2*Math.PI*k*duty)); }
+  return waves[duty] = actx.createPeriodicWave(re,im);
+}
+function audioInit(){
+  actx = new AudioContext();
+  master = actx.createGain(); master.gain.value = 0.35*0.25; master.connect(actx.destination);
+  for (let i=0;i<5;i++){
+    const osc = actx.createOscillator(), g = actx.createGain();
+    g.gain.value = 0; osc.connect(g).connect(master); osc.start();
+    voices.push({osc,g,duty:0});
+  }
+}
+const baseNotes = [0,0,0,0,0];
+let transposeOffset = 0;
+function updateAllChannelsPitch(){
+  if (!actx) return;
+  let melody = 0, highest = 0;
+  for (let i=0;i<5;i++) if (baseNotes[i] > highest){ highest = baseNotes[i]; melody = i; }
+  const t = actx.currentTime;
+  for (let i=0;i<5;i++){
+    const v = voices[i];
+    if (!baseNotes[i]){ v.g.gain.setTargetAtTime(0,t,0.003); continue; }
+    const n = effectiveNote(baseNotes[i], transposeOffset);
+    const duty = i===melody ? 0.5 : 0.2;
+    if (v.duty !== duty){ v.osc.setPeriodicWave(pulseWave(duty)); v.duty = duty; }
+    v.osc.frequency.setValueAtTime(440*Math.pow(2,(n-69)/12), t);
+    v.g.gain.setTargetAtTime(1,t,0.002);
+  }
+}
+function allBuzzersOff(){ baseNotes.fill(0); if (actx) voices.forEach(v => v.g.gain.setTargetAtTime(0,actx.currentTime,0.003)); }
+function executePacket(cmd,note){
+  if (cmd>=1 && cmd<=5){ baseNotes[cmd-1] = note<=127 ? note : 0; updateAllChannelsPitch(); }
+}
+
+/* ============================ game_core.c ============================ */
+const LANE_LOW = 54, LANE_HIGH = 99;
+function effectiveNote(note,transpose){
+  if (!note || note > 127) return 0;
+  let n = note + transpose;
+  while (n <= C.PLAYER_LOW_NOTE_LIMIT) n += 12;
+  return Math.min(n,107);
+}
+function middleNote(notes,transpose){
+  const s = notes.map(n => effectiveNote(n,transpose)).filter(n => n).sort((a,b) => a-b);
+  if (!s.length) return 0;
+  return C.GAME_MEDIAN_UPPER ? s[s.length>>1] : s[(s.length-1)>>1];
+}
+function recorderNote(note){
+  if (!note) return 0;
+  while (note < C.GAME_RECORDER_LOW_NOTE) note += 12;
+  while (note > C.GAME_RECORDER_HIGH_NOTE) note -= 12;
+  return note;
+}
+const OCTAVE_MHZ = [261626,277183,293665,311127,329628,349228,369994,391995,415305,440000,466164,493883];
+function noteHz(note){
+  if (note < 24 || note > 107) return 0;
+  let v = OCTAVE_MHZ[note%12]; const oct = Math.floor(note/12);
+  v = oct >= 5 ? v * (1 << (oct-5)) : Math.floor(v / (1 << (5-oct)));
+  return Math.floor((v+500)/1000);
+}
+function laneHalfSteps(hz){
+  let low = LANE_LOW, high = LANE_HIGH;
+  if (hz <= noteHz(low)) return 0;
+  if (hz >= noteHz(high)) return 2*(high-low);
+  while (high-low > 1){ const m = (low+high)>>1; if (hz < noteHz(m)) high = m; else low = m; }
+  const lo = noteHz(low), up = noteHz(high);
+  return (2*(low-LANE_LOW) + Math.floor((2*(hz-lo) + Math.floor((up-lo)/2)) / (up-lo))) & 255;
+}
+const hzToNote = hz => hz ? LANE_LOW + ((laneHalfSteps(hz)+1)>>1) : 0;
+const LETTER = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const SOLFEGE = ['DO','DO#','RE','RE#','MI','FA','FA#','SOL','SOL#','LA','LA#','SI'];
+function noteName(note){
+  let s = '';
+  if (note >= 12 && note <= 119) s = LETTER[note%12] + (Math.floor(note/12)-1) + ' ' + SOLFEGE[note%12];
+  return s.padEnd(8,' ');
+}
+function grade(score,targets){
+  let max = targets*C.GAME_POINTS_PER_TARGET;
+  if (!max) return '-';
+  if (max > C.GAME_MAX_SCORE) max = C.GAME_MAX_SCORE;
+  const p = Math.floor(score*100/max);
+  return p>=90?'S':p>=75?'A':p>=60?'B':p>=40?'C':'D';
+}
+const HALF_WINDOW = Math.floor(C.PITCH_SAMPLE_COUNT*500/C.PITCH_SAMPLE_RATE);
+function gameReset(){ return {started:0,last:0,credit:0,score:0,targets:0,passed:0,hits:0,target_hz:0,heard_hz:0,generation:0,target_note:0,feedback:3}; }
+function closeTarget(g,now){
+  const duration = now - g.started;
+  if (!g.target_hz || duration < C.GAME_MIN_TARGET_MS) return;
+  g.targets++;
+  const eligible = duration - C.GAME_ONSET_GRACE_MS;
+  if (g.hits < C.GAME_MIN_HITS) return;
+  let credit = g.credit;
+  if (g.feedback === 0 && now >= g.last) credit += Math.min(now - g.last, HALF_WINDOW);
+  credit = Math.min(credit, eligible);
+  const points = Math.floor((credit*C.GAME_POINTS_PER_TARGET + Math.floor(eligible/2)) / eligible);
+  if (points) g.passed++;
+  g.score = Math.min(g.score + points, C.GAME_MAX_SCORE);
+}
+function gameTarget(g,note,now){
+  if (g.target_note === note) return;
+  closeTarget(g,now);
+  g.target_note = note;
+  const hz = noteHz(note);
+  g.target_hz = (hz >= C.PITCH_MIN_HZ && hz <= C.PITCH_MAX_HZ) ? hz : 0;
+  g.started = g.last = now; g.credit = 0; g.hits = 0; g.heard_hz = 0;
+  g.generation++;
+  g.feedback = g.target_hz ? 2 : 3;
+}
+function gameObserve(g,hz,captured,generation){
+  if (generation !== g.generation || captured < g.last) return;
+  g.heard_hz = hz;
+  let delta = captured - g.last;
+  g.last = captured;
+  const age = captured - g.started;
+  if (!g.target_hz){ g.feedback = 3; return; }
+  if (!hz){ g.feedback = 2; return; }
+  const lower = Math.floor(g.target_hz*1000/(1000+C.GAME_TOLERANCE_PERMILLE));
+  const upper = Math.floor(g.target_hz*(1000+C.GAME_TOLERANCE_PERMILLE)/1000);
+  g.feedback = hz < lower ? -1 : (hz > upper ? 1 : 0);
+  if (g.feedback || age <= C.GAME_ONSET_GRACE_MS) return;
+  delta = Math.min(delta, age - C.GAME_ONSET_GRACE_MS, C.GAME_MAX_CREDIT_MS);
+  g.credit += delta;
+  g.hits++;
+}
+function gameFinish(g,now){ closeTarget(g,now); g.target_note = 0; g.target_hz = 0; g.generation++; }
+
+/* ============================ pitch_engine.c ============================ */
+const MAX_LAG = Math.floor((C.PITCH_SAMPLE_RATE + C.PITCH_MIN_HZ - 1)/C.PITCH_MIN_HZ) + 1;
+const MIN_LAG = Math.floor(C.PITCH_SAMPLE_RATE / C.PITCH_MAX_HZ);
+const pitch = {status:0, hz:0, low:0, high:0};
+function pitchAnalyze(a){
+  let low = 255, high = 0;
+  for (const v of a){ if (v < low) low = v; if (v > high) high = v; }
+  Object.assign(pitch,{low,high,hz:0,status:0});
+  if (high-low < C.PITCH_MIN_AMPLITUDE){ pitch.status = 2; return; }
+  if (low <= C.PITCH_CLIP_LOW || high >= C.PITCH_CLIP_HIGH){ pitch.status = 3; return; }
+  let cumulative = 0, left = 256, center = 256;
+  for (let lag=1;;lag++){
+    let sum = 0;
+    for (let i=0;i<C.PITCH_COMPARE_COUNT;i++){ const d = a[i]-a[i+lag]; sum += d*d; }
+    cumulative += sum;
+    const mean = Math.floor(cumulative/lag);
+    const right = Math.min(mean ? Math.floor((sum*256 + Math.floor(mean/2))/mean) : 256, 65535);
+    if (lag > MIN_LAG && center < C.PITCH_YIN_THRESHOLD && center < left && center <= right){
+      const curvature = left - 2*center + right;
+      const offset = Math.trunc((left-right)*128/curvature);
+      const period = ((lag-1)*256 + offset) & 0xFFFF;
+      const hz = Math.floor((C.PITCH_SAMPLE_RATE*256 + Math.floor(period/2))/period) & 0xFFFF;
+      if (hz >= C.PITCH_MIN_HZ && hz <= C.PITCH_MAX_HZ){ pitch.hz = hz; pitch.status = 1; return; }
+    }
+    left = center; center = right;
+    if (lag >= MAX_LAG){ pitch.status = 4; return; }
+  }
+}
+
+/* ============================ Audio input (audio_capture.c) ============================ */
+const RING = 16384;
+const ring = new Float32Array(RING);
+let ringPos = 0, micStream = null;
+async function micStart(){
+  if (micStream) return;
+  micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const src = actx.createMediaStreamSource(micStream);
+  const proc = actx.createScriptProcessor(1024,1,1);
+  const ratio = actx.sampleRate / C.PITCH_SAMPLE_RATE;
+  let phase = 0, acc = 0, count = 0;
+  proc.onaudioprocess = e => {
+    const x = e.inputBuffer.getChannelData(0);
+    for (let i=0;i<x.length;i++){
+      acc += x[i]; count++; phase += 1;
+      if (phase >= ratio){ phase -= ratio; ring[ringPos++ & (RING-1)] = acc/count; acc = 0; count = 0; }
+    }
+  };
+  const mute = actx.createGain(); mute.gain.value = 0;
+  src.connect(proc).connect(mute).connect(actx.destination);
+}
+const inputMode = document.getElementById('input-mode');
+const gainEl = document.getElementById('gain');
+let synthPhase = 0;
+function captureWindow(targetHz){
+  const n = C.PITCH_SAMPLE_COUNT, out = new Uint8Array(n), mode = inputMode.value;
+  if (mode === 'mic'){
+    const g = +gainEl.value;
+    for (let i=0;i<n;i++){
+      const x = ring[(ringPos - n + i) & (RING-1)];
+      out[i] = Math.max(0, Math.min(255, Math.round(128 + x*127*g)));
+    }
+    return out;
+  }
+  let hz = targetHz;
+  if (mode === 'silent' || !hz) hz = 0;
+  else if (mode === 'flat') hz = targetHz / Math.pow(2,1/12);
+  else if (mode === 'octave') hz = targetHz*2;
+  else if (mode === 'sloppy' && Math.random() < 0.5) hz = targetHz*Math.pow(2,(Math.random()<0.5?-2:2)/12);
+  for (let i=0;i<n;i++){
+    synthPhase += hz/C.PITCH_SAMPLE_RATE;
+    const tone = hz ? 55*Math.sin(2*Math.PI*synthPhase) + 12*Math.sin(4*Math.PI*synthPhase) : 0;
+    out[i] = Math.max(0, Math.min(255, Math.round(128 + tone + (Math.random()-0.5)*3)));
+  }
+  return out;
+}
+const levelEl = document.getElementById('level');
+
+/* ============================ game_runtime.h ============================ */
+const STATE_IDLE = 0, STATE_PLAY = 1, STATE_PAUSED = 2;
+let currentState = STATE_IDLE, isPlaying = false, gameActive = false;
+let G = gameReset();
+const dbg = {frames:0, maxLate:0};
+/* game_elapsed_ms counts only while playing: Timer1 skips it when paused. */
+let elapsedBase = 0, elapsedRun = 0, running = false;
+const gameNow = () => Math.floor(running ? elapsedBase + performance.now() - elapsedRun : elapsedBase);
+function clockRun(on){ if (on && !running){ elapsedRun = performance.now(); running = true; } else if (!on && running){ elapsedBase = gameNow(); running = false; } }
+function clockReset(){ elapsedBase = 0; elapsedRun = performance.now(); }
+
+let captureMs = 0, captureGen = 0;
+const delayEl = document.getElementById('delay');
+function gameCaptureStart(){ captureMs = gameNow(); captureGen = G.generation; }
+function gamePitchService(){
+  const window_ms = C.PITCH_SAMPLE_COUNT*1000/C.PITCH_SAMPLE_RATE;
+  if (gameNow() < captureMs + window_ms + (+delayEl.value)) return;
+  const samples = captureWindow(G.target_hz);
+  pitchAnalyze(samples);
+  levelEl.value = pitch.high - pitch.low;
+  dbg.frames++;
+  gameObserve(G, pitch.hz, captureMs + Math.floor(window_ms/2), captureGen);
+  gameCaptureStart();
+}
+const gameNumber = v => String(v).padStart(5,'0');
+
+const LANE_BOTTOM = 124, HIDDEN = 255, UNSET = 255;
+let targetMarkerY = HIDDEN, heardMarkerY = HIDDEN, targetNameNote = UNSET, heardNameNote = UNSET;
+const pitchY = hz => hz ? LANE_BOTTOM - laneHalfSteps(hz) : HIDDEN;
+function gameRuler(){
+  fillRect(63,33,1,93,WHITE);
+  for (let note=60;note<=96;note+=12) fillRect(58, LANE_BOTTOM - 2*(note-LANE_LOW), 11, 1, WHITE);
+}
+function gameMarker(x,w,which,next,color){
+  const cur = which === 't' ? targetMarkerY : heardMarkerY;
+  if (cur === next) return;
+  if (cur !== HIDDEN) fillRect(x,cur-1,w,3,BLACK);
+  if (next !== HIDDEN) fillRect(x,next-1,w,3,color);
+  if (which === 't') targetMarkerY = next; else heardMarkerY = next;
+}
+function gameName(x,which,next,color){
+  const cur = which === 't' ? targetNameNote : heardNameNote;
+  if (cur === next) return;
+  if (which === 't') targetNameNote = next; else heardNameNote = next;
+  tftText(x,18,noteName(next),color,BLACK,1);
+}
+function gameScreen(name){
+  tftFill(BLACK);
+  tftText(4,4,name,WHITE,BLACK,1);
+  gameRuler();
+  tftText(4,148,'RC0 PAUSE / STOP',WHITE,BLACK,1);
+  targetMarkerY = heardMarkerY = HIDDEN;
+  targetNameNote = heardNameNote = UNSET;
+}
+async function gameCountdown(){
+  for (let n=3;n>0;n--){ tftText(52,62,String(n),WHITE,BLACK,4); await sleep(1000); }
+  fillRect(52,62,24,32,BLACK);
+  gameRuler();
+}
+function gameScreenField(field){
+  if (field === 0){
+    gameMarker(12,44,'t',pitchY(noteHz(G.target_note)),CYAN);
+    gameMarker(71,44,'h',pitchY(G.heard_hz),YELLOW);
+    gameName(4,'t',G.target_note,CYAN);
+  } else if (field === 1){
+    gameName(68,'h', currentState === STATE_PAUSED ? 0 : hzToNote(G.heard_hz), YELLOW);
+  } else if (field === 2){
+    let s;
+    if (currentState === STATE_PAUSED) s = 'PAUSED    ';
+    else if (!G.target_hz) s = 'REST/RANGE';
+    else if (pitch.status === 3) s = 'CLIP      ';
+    else if (pitch.status === 2) s = 'SILENT    ';
+    else if (G.feedback === 2) s = 'NO PITCH  ';
+    else if (G.feedback < 0) s = 'TOO LOW   ';
+    else if (G.feedback > 0) s = 'TOO HIGH  ';
+    else s = 'IN TUNE   ';
+    tftText(4,132,s,YELLOW,BLACK,1);
+  } else tftText(94,132,gameNumber(G.score),WHITE,BLACK,1);
+}
+
+let heldTicks = 0, longStop = false, lastTick = 0;
+function gameButtons(){
+  const t = performance.now();
+  if (t - lastTick < 20) return;
+  lastTick = t;
+  if (held[8]){
+    if (heldTicks < 250) heldTicks++;
+    if (heldTicks*20 >= C.GAME_STOP_HOLD_MS && !longStop){ longStop = true; isPlaying = false; }
+  } else {
+    if (heldTicks >= 2 && !longStop){
+      if (currentState === STATE_PLAY){
+        currentState = STATE_PAUSED; clockRun(false);
+        if (actx) voices.forEach(v => v.g.gain.setTargetAtTime(0,actx.currentTime,0.003));
+      } else {
+        currentState = STATE_PLAY; clockRun(true);
+        updateAllChannelsPitch();
+        G.last = gameNow(); G.heard_hz = 0; G.feedback = G.target_hz ? 2 : 3;
+        gameCaptureStart();
+      }
+      gameScreenField(2);
+    }
+    heldTicks = 0;
+  }
+}
+
+async function gameRound(song,index){
+  const ev = song.events;
+  let pos = 3, deadline = 0, lastScore = -1, lastUi = 0, lastTargetUi = 0, field = 1, ended = false;
+  const readNext = () => {
+    if (pos + 3 > ev.length) return null;
+    const e = {delay: Math.floor(ev[pos]*C.GAME_TEMPO_PERCENT/100), cmd: ev[pos+1], note: ev[pos+2]};
+    pos += 3; deadline += e.delay; return e;
+  };
+  G = gameReset(); dbg.frames = 0; dbg.maxLate = 0; pitch.status = 0;
+  gameScreen(song.name);
+  scoreDisplayWrite(0);
+  menuResetButtons();
+  let event = readNext();
+  await gameCountdown();
+  allBuzzersOff();
+  clockReset(); running = true;
+  currentState = STATE_PLAY; gameActive = true; isPlaying = true; heldTicks = 0; longStop = false;
+  gameCaptureStart();
+  while (isPlaying){
+    await sleep(2);
+    gameButtons();
+    if (!isPlaying) break;
+    if (currentState === STATE_PAUSED) continue;
+    const now = gameNow();
+    while (event && now >= deadline && isPlaying){
+      dbg.maxLate = Math.max(dbg.maxLate, now - deadline);
+      if (event.cmd === 0xFE || event.cmd === 0xFF){ ended = true; isPlaying = false; break; }
+      if (event.cmd) executePacket(event.cmd, event.note);
+      event = readNext();
+      if (!event){ isPlaying = false; break; }
+    }
+    if (!isPlaying) break;
+    gameTarget(G, recorderNote(middleNote(baseNotes, transposeOffset)), now);
+    gamePitchService();
+    if (G.score !== lastScore){ lastScore = G.score; scoreDisplayWrite(lastScore); }
+    if (now - lastTargetUi >= C.GAME_TARGET_UI_MS){ lastTargetUi = now; gameScreenField(0); }
+    else if (now - lastUi >= C.GAME_UI_INTERVAL_MS){ lastUi = now; gameScreenField(field); field = field >= 3 ? 1 : field+1; }
+  }
+  const now = ended ? deadline : gameNow();
+  gameActive = false; running = false;
+  gameFinish(G, now);
+  allBuzzersOff(); currentState = STATE_IDLE;
+  scoreDisplayWrite(G.score);
+  const key = 'recorder-best:' + song.name;
+  const best = +(localStorage.getItem(key) || 0);
+  const record = ended && G.score > best;
+  if (record) localStorage.setItem(key, G.score);
+  const g = grade(G.score, G.targets);
+  tftFill(BLACK);
+  tftText(4,15, ended ? 'FINISHED' : 'STOPPED', CYAN,BLACK,2);
+  tftText(4,48, gameNumber(G.score), YELLOW,BLACK,2);
+  tftText(96,40, g, g === 'S' ? YELLOW : WHITE, BLACK,4);
+  tftText(4,80,'TARGETS',WHITE,BLACK,1); tftText(65,80,gameNumber(G.targets),WHITE,BLACK,1);
+  tftText(4,96,'SCORED',WHITE,BLACK,1);  tftText(65,96,gameNumber(G.passed),WHITE,BLACK,1);
+  tftText(4,108,'BEST',WHITE,BLACK,1);   tftText(65,108,gameNumber(record ? G.score : best),WHITE,BLACK,1);
+  if (record) tftText(100,108,'NEW!',YELLOW,BLACK,1);
+  tftText(4,124,'RB2 REPLAY',YELLOW,BLACK,1);
+  tftText(4,143,'RC0 BACK',YELLOW,BLACK,1);
+}
+async function playGame(song,index){
+  for(;;){
+    await gameRound(song,index);
+    const key = await waitKey(12);
+    if (key & 8) break;
+  }
+  allBuzzersOff();
+}
+
+/* SD CARD mode: plain playback with RC0 pause / hold to stop. */
+async function playSong(song){
+  tftFill(BLACK);
+  tftText(7,12,'PLAYING',CYAN,BLACK,2);
+  tftText(7,65,song.name,WHITE,BLACK,1);
+  tftText(7,116,'RC0 PAUSE',YELLOW,BLACK,1);
+  tftText(7,135,'HOLD TO STOP',YELLOW,BLACK,1);
+  const ev = song.events;
+  let pos = 3, deadline = 0;
+  clockReset(); running = true; currentState = STATE_PLAY; isPlaying = true; heldTicks = 0; longStop = false;
+  while (isPlaying && pos + 3 <= ev.length){
+    const delay = ev[pos], cmd = ev[pos+1], note = ev[pos+2]; pos += 3;
+    deadline += delay;
+    while (isPlaying && (currentState === STATE_PAUSED || gameNow() < deadline)){ await sleep(2); gameButtons(); }
+    if (cmd === 0xFE || cmd === 0xFF) break;
+    if (cmd) executePacket(cmd,note);
+  }
+  running = false; allBuzzersOff(); currentState = STATE_IDLE; isPlaying = false;
+}
+
+/* ============================ Menus (music_player.c) ============================ */
+function uiWelcome(){
+  tftFill(BLACK);
+  tftText(12,25,'WELCOME',CYAN,BLACK,2);
+  tftText(10,75,'PIC MUSIC PLAYER',WHITE,BLACK,1);
+  tftText(25,125,'RB2 START',YELLOW,BLACK,1);
+}
+function uiModes(sel){
+  tftFill(BLACK);
+  tftText(4,8,'SELECT MODE',CYAN,BLACK,1);
+  ['GAME','BLUETOOTH','SD CARD'].forEach((label,i) => {
+    const y = 42 + i*28, bg = i === sel ? BLUE : BLACK;
+    fillRect(4,y-3,120,22,bg); tftText(12,y,label,WHITE,bg,1);
+  });
+  tftText(3,137,'RB0< RB1> RB2 OK',YELLOW,BLACK,1);
+}
+async function selectMode(){
+  let sel = 0; uiModes(sel); menuResetButtons();
+  for(;;){
+    const k = await menuEvent();
+    if (k & 1){ sel = sel === 0 ? 2 : sel-1; uiModes(sel); }
+    else if (k & 2){ sel = sel === 2 ? 0 : sel+1; uiModes(sel); }
+    else if (k & 4){ menuResetButtons(); return sel; }
+  }
+}
+function uiMessage(heading,line){
+  tftFill(BLACK);
+  tftText(6,18,heading,CYAN,BLACK,2);
+  tftText(6,70,line,WHITE,BLACK,1);
+  tftText(6,135,'RC0 BACK',YELLOW,BLACK,1);
+}
+function uiSongName(name,scroll){
+  let v = '';
+  for (let i=0;i<10;i++){ const at = scroll+i; v += at < name.length ? name[at] : ' '; }
+  fillRect(2,62,124,25,BLUE);
+  tftText(4,66,v,WHITE,BLUE,2);
+}
+function uiSong(index,count,name,scroll){
+  tftFill(BLACK);
+  tftText(7,9,'SD SONGS',CYAN,BLACK,2);
+  const pos = String(index+1).padStart(2,'0') + '/' + String(count).padStart(2,'0');
+  tftText(48,40,pos,WHITE,BLACK,1);
+  uiSongName(name,scroll);
+  tftText(7,108,'RB0 PREV RB1 NEXT',WHITE,BLACK,1);
+  tftText(7,126,'RB2 PLAY',YELLOW,BLACK,1);
+  tftText(7,143,'RC0 MODES',WHITE,BLACK,1);
+}
+async function sdSongs(forGame){
+  const count = SIM.songs.length;
+  let index = 0, scroll = 0, ticks = 0;
+  uiSong(index,count,SIM.songs[index].name,scroll); menuResetButtons();
+  for(;;){
+    const k = await menuEvent();
+    const name = SIM.songs[index].name;
+    if (k & 8){ menuResetButtons(); return; }
+    if (k & 1){ index = index === 0 ? count-1 : index-1; scroll = 0; }
+    else if (k & 2){ index = index+1 === count ? 0 : index+1; scroll = 0; }
+    else if (k & 4){
+      menuResetButtons();
+      if (forGame) await playGame(SIM.songs[index],index); else await playSong(SIM.songs[index]);
+      menuResetButtons();
+      return;
+    }
+    if (k & 3){ ticks = 0; uiSong(index,count,SIM.songs[index].name,scroll); }
+    else if (++ticks >= 20 && name.length > 10){
+      ticks = 0; scroll++;
+      if (scroll > name.length - 10) scroll = 0;
+      uiSongName(name,scroll);
+    }
+  }
+}
+async function firmwareMain(){
+  scoreDisplayWrite(0);
+  uiWelcome();
+  await waitKey(4);
+  for(;;){
+    const mode = await selectMode();
+    if (mode === 0) await sdSongs(true);
+    else if (mode === 2) await sdSongs(false);
+    else { uiMessage('BLUETOOTH','COMING SOON'); await waitKey(12); }
+  }
+}
+
+/* ============================ Side panel ============================ */
+const watch = document.getElementById('watch');
+const STATUS = ['分析中','有音高','靜音 SILENT','削波 CLIP','無週期'];
+function updateWatch(){
+  const fbText = {'-1':'TOO LOW',0:'IN TUNE',1:'TOO HIGH',2:'NO PITCH',3:'REST/RANGE'}[G.feedback];
+  const rows = [
+    ['game_debug.target_note', G.target_note ? `${G.target_note}（${noteName(G.target_note).trim()}）` : '0'],
+    ['game_debug.target_hz', G.target_hz], ['game_debug.heard_hz', G.heard_hz],
+    ['game_debug.feedback', `${G.feedback} ${fbText}`],
+    ['game_debug.hits', G.hits], ['game_debug.credit_ms', G.credit],
+    ['game_debug.score', G.score], ['targets / passed', `${G.targets} / ${G.passed}`],
+    ['pitch_debug.status', `${pitch.status} ${STATUS[pitch.status]||''}`],
+    ['pitch_debug.low / high', `${pitch.low} / ${pitch.high}`],
+    ['game_debug_frames', dbg.frames], ['game_debug_max_late_ms', dbg.maxLate],
+    ['遊戲時間', (gameNow()/1000).toFixed(1) + ' s'],
+  ];
+  watch.innerHTML = rows.map(([k,v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+}
+const volEl = document.getElementById('volume');
+volEl.oninput = () => { if (master) master.gain.value = volEl.value/100*0.25; };
+gainEl.oninput = () => document.getElementById('gain-out').textContent = gainEl.value + '×';
+delayEl.oninput = () => document.getElementById('delay-out').textContent = delayEl.value + ' ms';
+inputMode.onchange = async () => {
+  if (inputMode.value === 'mic'){
+    try { await micStart(); } catch (e){ alert('無法開啟麥克風：' + e.message); inputMode.value = 'auto'; }
+  }
+};
+document.getElementById('start').onclick = () => {
+  audioInit(); volEl.oninput();
+  document.getElementById('audio-gate').remove();
+  firmwareMain();
+};
+tftFill(BLACK);
+requestAnimationFrame(paint);
+</script>
+</html>
