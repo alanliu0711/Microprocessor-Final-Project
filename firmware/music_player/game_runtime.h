@@ -59,36 +59,45 @@ static void game_number(char out[6],uint16_t value) {
     for(i=5;i>0;i--) {out[i-1]=(char)('0'+value%10U);value/=10U;}
 }
 
-static void game_note_label(char out[5],uint8_t note) {
-    static const char names[12][2]={{'C',' '},{'C','#'},{'D',' '},{'D','#'},
-        {'E',' '},{'F',' '},{'F','#'},{'G',' '},{'G','#'},{'A',' '},{'A','#'},{'B',' '}};
-    out[0]=out[1]=out[2]=out[3]=' ';out[4]=0;
-    if(!note) {out[0]='-';return;}
-    out[0]=names[note%12U][0];out[1]=names[note%12U][1];
-    out[2]=(char)('0'+note/12U-1U);
+/* Both markers share a semitone scale. Keep them in separate lanes so
+   erasing either marker never clears the other marker or the octave ticks. */
+#define GAME_LANE_BOTTOM 124U
+#define GAME_MARKER_HIDDEN 255U
+static uint8_t target_marker_y, heard_marker_y;
+
+static uint8_t game_pitch_y(uint16_t hz) {
+    if (!hz) return GAME_MARKER_HIDDEN;
+    return (uint8_t)(GAME_LANE_BOTTOM - game_pitch_lane_half_steps(hz));
+}
+
+static void game_marker(uint8_t x,uint8_t width,uint8_t *current,uint8_t next,uint16_t color) {
+    if (*current==next) return;
+    if (*current!=GAME_MARKER_HIDDEN) tft_fill_rect(x,*current-1U,width,3,BLACK);
+    if (next!=GAME_MARKER_HIDDEN) tft_fill_rect(x,next-1U,width,3,color);
+    *current=next;
 }
 
 static void game_screen(const char *name) {
     tft_fill(BLACK);
-    tft_text(4,4,"RECORDER GAME",CYAN,BLACK,1);
-    tft_text(4,18,name,WHITE,BLACK,1);
-    tft_text(4,39,"TARGET",WHITE,BLACK,1);
-    tft_text(4,65,"HEARD HZ",WHITE,BLACK,1);
-    tft_text(4,99,"SCORE",WHITE,BLACK,1);
-    tft_text(4,128,"RC0 PAUSE / RESUME",YELLOW,BLACK,1);
-    tft_text(4,144,"HOLD RC0 TO STOP",YELLOW,BLACK,1);
+    tft_text(4,4,name,WHITE,BLACK,1);
+    tft_text(12,18,"TARGET",CYAN,BLACK,1);
+    tft_text(78,18,"YOU",YELLOW,BLACK,1);
+    tft_fill_rect(63,33,1,93,WHITE);
+    /* Mark octaves on the common ruler between the two lanes. */
+    for (uint8_t note=60;note<=96;note+=12) {
+        uint8_t y=GAME_LANE_BOTTOM-2U*(note-GAME_LANE_LOW_NOTE);
+        tft_fill_rect(58,y,11,1,WHITE);
+    }
+    tft_text(4,148,"RC0 PAUSE / STOP",WHITE,BLACK,1);
+    target_marker_y=heard_marker_y=GAME_MARKER_HIDDEN;
 }
 
 static void game_screen_field(uint8_t field) {
-    char number[6],note[5];
+    char number[6];
     if(field==0) {
-        game_note_label(note,game_debug.target_note);
-        tft_text(4,51,note,CYAN,BLACK,1);
-        game_number(number,game_debug.target_hz);
-        tft_text(45,51,number,CYAN,BLACK,1);
-    } else if(field==1) {
-        game_number(number,game_debug.heard_hz);
-        tft_text(65,65,number,WHITE,BLACK,1);
+        game_marker(12,44,&target_marker_y,
+                    game_pitch_y(game_note_hz(game_debug.target_note)),CYAN);
+        game_marker(71,44,&heard_marker_y,game_pitch_y(game_debug.heard_hz),YELLOW);
     } else if(field==2) {
         const char *state;
         if(current_state==STATE_PAUSED) state="PAUSED    ";
@@ -100,10 +109,10 @@ static void game_screen_field(uint8_t field) {
         else if(game_debug.feedback<0) state="TOO LOW   ";
         else if(game_debug.feedback>0) state="TOO HIGH  ";
         else state="IN TUNE   ";
-        tft_text(4,82,state,YELLOW,BLACK,1);
+        tft_text(4,132,state,YELLOW,BLACK,1);
     } else {
         game_number(number,game_debug.score);
-        tft_text(45,99,number,WHITE,BLACK,1);
+        tft_text(94,132,number,WHITE,BLACK,1);
     }
 }
 
@@ -130,6 +139,8 @@ static void game_buttons(uint8_t *held_ticks,bool *long_stop) {
                 AUDIO_TICK_IF=0;
                 AUDIO_TICK_IE=1;
                 game_debug.last_sample_ms=game_now();
+                game_debug.heard_hz=0;
+                game_debug.feedback=game_debug.target_hz ? 2 : 3;
                 game_capture_start();
             }
             game_screen_field(2);
@@ -150,8 +161,8 @@ static bool game_read_next(uint16_t *offset,uint8_t event[4],uint32_t *deadline)
 }
 
 static void game_round(const char *name) {
-    uint16_t offset=0,last_score=65535U,last_generation=65535U;
-    uint8_t event[4],held=0,field=0;
+    uint16_t offset=0,last_score=65535U;
+    uint8_t event[4],held=0,field=2;
     uint32_t deadline=0,now,last_ui=0,last_target_ui=0,late;
     bool long_stop=false,ended=false;
     loaded_song_sector=0xFFFFFFFFUL;
@@ -191,16 +202,14 @@ static void game_round(const char *name) {
         if(game_debug.score!=last_score) {
             last_score=game_debug.score;score_display_write(last_score);
         }
-        if(game_debug.generation!=last_generation &&
-           (last_generation==65535U || now-last_target_ui>=GAME_TARGET_UI_MS)) {
-            last_generation=game_debug.generation;
+        if(now-last_target_ui>=GAME_TARGET_UI_MS) {
             last_target_ui=now;game_screen_field(0);
         } else if(now-last_ui>=GAME_UI_INTERVAL_MS) {
-            last_ui=now;game_screen_field(field);field=(field+1U)&3U;
+            last_ui=now;game_screen_field(field);field=(field==2U)?3U:2U;
         }
     }
     audio_stop();
-    now=game_now();game_active=false;
+    now=ended?deadline:game_now();game_active=false;
     game_finish(&game_debug,now);
     All_Buzzers_Off();AUDIO_TICK_IE=0;current_state=STATE_IDLE;
     score_display_write(game_debug.score);

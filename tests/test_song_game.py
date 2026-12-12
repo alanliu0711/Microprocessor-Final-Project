@@ -2,6 +2,8 @@ import ctypes
 import importlib.util
 from pathlib import Path
 import random
+import math
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +52,21 @@ class SongTests(unittest.TestCase):
                 # 20 ms observations leave up to 19 ms unobserved at the end.
                 self.assertGreaterEqual(lib.bridge_score(row['midi'],row['duration_ms'],row['hz']),8)
             print(f"{path.name}: {len(events)} events, {len(scored)} scoreable median segments")
+
+    def test_buzzer_tuned_across_midi_table(self):
+        source = (ROOT/'firmware/music_player/music_player.c').read_text(encoding='utf8')
+        table = re.search(r'midi_period_q8\[\] = \{([^}]+)\}', source).group(1)
+        periods = [int(x) for x in re.findall(r'\d+', table)]
+        self.assertEqual(len(periods), 68)
+        for note,q8 in enumerate(periods,40):
+            whole, fraction = divmod(q8,256)
+            carry = ticks = 0
+            for _ in range(256):
+                extra, carry = divmod(carry + fraction,256)
+                ticks += whole + extra
+            measured = 20000*256/ticks
+            target = 440 * 2**((note-69)/12)
+            self.assertLess(abs(1200*math.log2(measured/target)), 1.0)
 
     def test_simultaneous_events_do_not_make_phantom_targets(self):
         events=[[0x4844,253,5],[0,1,60],[0,2,64],[0,3,67],[1000,254,0]]
