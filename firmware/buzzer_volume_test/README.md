@@ -10,18 +10,17 @@ Use the same known-good passive buzzer module and supply as the production playe
 
 Create a standalone MPLAB X project for PIC18F4520 with XC8, add only this main.c, build and program using the existing programming setup. The internal oscillator is configured for 32 MHz and Timer2 for 20 kHz (50 us). The Q8 period table and fractional carry match the original player. Build and physical validation are pending.
 
-## Listening sequence
+## Single-tone listening test
 
-C4, C5, C6, C7 in order. For each note, seven 2-second tones separated by 0.5 seconds of silence:
+Edit only `#define VOLUME_MODE 0` in main.c, then rebuild and program. Each build continuously emits a single test sound at a fixed nominal C5 period (523.25 Hz). There is no automatic cycling.
 
-1. Nominal 50% duty (reference).
-2. Nominal 25% duty.
-3. Nominal 12.5% duty.
-4. Minimum pulse (one 50 us tick).
-5. Nominal 50% duty, play one of two periods.
-6. Nominal 50% duty, play one of four periods.
-7. Nominal 50% duty (reference again).
+| Mode | Method | Active pulse width |
+| --- | --- | --- |
+| 0 | Nominal 50% duty (reference) | 950 us |
+| 1 | Nominal 25% duty | 450 us |
+| 2 | Nominal 12.5% duty | 200 us |
+| 3 | Minimum pulse | 50 us |
+| 4 | Play one of two periods | 950 us |
+| 5 | Play one of four periods | 950 us |
 
-The actual duty is quantized to integer ticks. The sequence pauses an extra 2 seconds between notes and 3 seconds before repeating all notes. Pulse skipping can change perceived pitch and timbre; it is included for comparison, not assumed to preserve pitch.
-
-Listen at a comfortable fixed distance, and record relative loudness, perceived pitch and timbre versus the reference for each note. This is a subjective single-buzzer experiment, not a calibrated SPL measurement or validation of the five-channel ISR load. Keep the production main branch unchanged.
+Start with modes 0 through 3 to isolate duty-cycle changes. The actual duty is quantized to integer ticks. Modes 4 and 5 introduce subharmonics and may change perceived pitch. Compare at a comfortable fixed distance and turn off power between tests. Record relative loudness, pitch and timbre. This is a subjective single-buzzer test, not a calibrated SPL measurement or validation of five-channel ISR load.
