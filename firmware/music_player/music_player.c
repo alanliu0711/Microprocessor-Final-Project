@@ -1,6 +1,11 @@
 #include <xc.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
+#include "game_core.h"
+#include "pitch_engine.h"
+#include "audio_capture.h"
+#include "score_display.h"
 
 // === PIC18F4520 Configuration Bits ===
 #pragma config OSC = INTIO67    // ??????RA6/RA7 ???? I/O
@@ -15,10 +20,9 @@
 #pragma config LVP = OFF        // ??????? (?? RB5 ??? 6)
 #pragma config XINST = OFF
 
-#define _XTAL_FREQ 32000000UL
-#define MAX_HW_CHANNELS 5
+#define MAX_HW_CHANNELS PLAYER_CHANNELS
 #define ACTIVE_CHANNELS MAX_HW_CHANNELS
-#define LOW_NOTE_LIMIT 57U // A3 and lower are shifted up one octave in full-song mode.
+#define LOW_NOTE_LIMIT PLAYER_LOW_NOTE_LIMIT
 #define NOTE_MAX_MS 400U
 #define NOTE_GAP_MS 20U
 
@@ -32,9 +36,12 @@ typedef enum {
 volatile SystemState_t current_state = STATE_PLAY_MUSIC;
 
 // === ??????????? ===
-volatile uint16_t ch_full_period[MAX_HW_CHANNELS] = {0}; // ??????? (??: 50us)
-volatile uint16_t ch_high_ticks[MAX_HW_CHANNELS] = {0};  // ??????? (?????????)
-volatile uint16_t ch_counter[MAX_HW_CHANNELS] = {0};     // ??????
+static volatile uint8_t ch_period_floor[MAX_HW_CHANNELS];
+static volatile uint8_t ch_period_fraction[MAX_HW_CHANNELS];
+static volatile uint8_t ch_fraction_carry[MAX_HW_CHANNELS];
+volatile uint8_t ch_full_period[MAX_HW_CHANNELS] = {0}; // ??????? (??: 50us)
+volatile uint8_t ch_high_ticks[MAX_HW_CHANNELS] = {0};  // ??????? (?????????)
+volatile uint8_t ch_counter[MAX_HW_CHANNELS] = {0};     // ??????
 volatile uint16_t delay_ms_counter = 0;                  // ?????????
 volatile uint16_t note_gate_ms_counter[MAX_HW_CHANNELS] = {0};
 volatile uint8_t  tick_20ms_flag = 0;                    // 20ms ??????
@@ -47,6 +54,8 @@ uint8_t vibrato_step = 0;                  // ?? LFO ??
 uint8_t duty_mode = 0;                     // ????: 0=50%(??), 1=25%(??), 2=12.5%(?????)
 
 bool is_playing = false;
+static volatile bool game_active = false;
+static volatile uint32_t game_elapsed_ms;
 static bool bt_user_stop=false;
 
 static void Reset_Playback_Effects(void) {
@@ -58,18 +67,19 @@ static void Reset_Playback_Effects(void) {
 }
 
 // === MIDI ?? (0~127) ??????????? (??: 50us, 20kHz??) ===
-const uint16_t midi_to_full_period[128] = {
-       0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
-       0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
-     612,  577,  545,  514,  485,  458,  432,  408,  385,  364,  343,  324,
-     306,  289,  272,  257,  243,  229,  216,  204,  193,  182,  172,  162,
-     153,  144,  136,  129,  121,  115,  108,  102,   96,   91,   86,   81,
-      76,   72,   68,   64,   61,   57,   54,   51,   48,   45,   43,   40,
-      38,   36,   34,   32,   30,   29,   27,   26,   24,   23,   21,   20,
-      19,   18,   17,   16,   15,   14,   14,   13,   12,   11,   11,   10,
-      10,    9,    9,    8,    8,    7,    7,    6,    6,    6,    5,    5,
-       0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
-       0,    0,    0,    0,    0,    0,    0,    0,
+/* Q8 waveform period at 20 kHz for MIDI notes 40..107. The ISR
+   alternates between adjacent integer periods using the fractional byte. */
+#define FIRST_PERIOD_NOTE 40U
+static const uint16_t midi_period_q8[] = {
+    62131, 58644, 55352, 52246, 49313, 46545, 43933, 41467,
+    39140, 36943, 34870, 32913, 31065, 29322, 27676, 26123,
+    24657, 23273, 21967, 20734, 19570, 18472, 17435, 16456,
+    15533, 14661, 13838, 13061, 12328, 11636, 10983, 10367,
+    9785, 9236, 8717, 8228, 7766, 7330, 6919, 6531,
+    6164, 5818, 5492, 5183, 4892, 4618, 4359, 4114,
+    3883, 3665, 3460, 3265, 3082, 2909, 2746, 2592,
+    2446, 2309, 2179, 2057, 1942, 1833, 1730, 1633,
+    1541, 1455, 1373, 1296,
 };
 
 // ??????????
@@ -80,6 +90,12 @@ const int8_t vibrato_table[8] = {0, 1, 2, 1, 0, -1, -2, -1};
 #include "sd_music_storage.h"
 #include "tft_ui.h"
 #include "bluetooth_stream.h"
+/* Constant false when Bluetooth is left out, so its playback paths are not linked. */
+#if BLUETOOTH_ENABLE
+#define BT_PLAYBACK bluetooth_playback
+#else
+#define BT_PLAYBACK false
+#endif
 
 void Update_All_Channels_Pitch(void) {
     int8_t vib_delta = vibrato_enabled ? vibrato_table[vibrato_step] : 0;
@@ -97,36 +113,48 @@ void Update_All_Channels_Pitch(void) {
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
         uint8_t note = base_notes[i];
         if (note == 0) {
-            INTCONbits.TMR0IE = 0;
+            AUDIO_TICK_IE = 0;
+            ch_period_floor[i] = 0;
             ch_full_period[i] = 0;
             ch_high_ticks[i] = 0;
-            INTCONbits.TMR0IE = 1;
+            ch_counter[i] = 0;
+            AUDIO_TICK_IE = 1;
             continue;
         }
 
         // 1. ????? (Transpose)
-        int16_t actual_note = (int16_t)note + transpose_offset;
-        while (actual_note <= LOW_NOTE_LIMIT) actual_note += 12;
-        if (actual_note < 24) actual_note = 24;
-        if (actual_note > 107) actual_note = 107;
+        uint8_t actual_note = game_effective_note(note, transpose_offset);
 
         // 2. ????????????????
-        int16_t period = (int16_t)midi_to_full_period[actual_note] + vib_delta;
-        if (period < 6) period = 6;
+        uint16_t period_q8 = midi_period_q8[actual_note - FIRST_PERIOD_NOTE];
+        int16_t adjusted_period = (int16_t)(period_q8 >> 8) + vib_delta;
+        uint8_t fraction = (uint8_t)period_q8;
+        if (adjusted_period < 5) {
+            adjusted_period = 5;
+            fraction = 0;
+        }
+        uint8_t period = (uint8_t)adjusted_period;
 
         // Use the same duty cycle for every active buzzer.
         uint16_t high_t = (uint16_t)period >> (1U + duty_mode);
         if (high_t == 0) high_t = 1;
-        INTCONbits.TMR0IE = 0;
-        ch_full_period[i] = (uint16_t)period;
-        ch_high_ticks[i] = high_t;
-        INTCONbits.TMR0IE = 1;
+        AUDIO_TICK_IE = 0;
+        if (!ch_full_period[i] || ch_period_floor[i] != period ||
+            ch_period_fraction[i] != fraction) {
+            ch_full_period[i] = period;
+            ch_period_floor[i] = period;
+            ch_period_fraction[i] = fraction;
+            ch_fraction_carry[i] = 0;
+            ch_counter[i] = 0;
+        }
+        ch_high_ticks[i] = (uint8_t)high_t;
+        AUDIO_TICK_IE = 1;
     }
 }
 
 // === ??????? (?????????) ===
 void All_Buzzers_Off(void) {
-    INTCONbits.TMR0IE = 0;
+    AUDIO_TICK_IE = 0;
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
         note_gate_ms_counter[i] = 0;
         base_notes[i] = 0;
@@ -135,7 +163,7 @@ void All_Buzzers_Off(void) {
         ch_counter[i] = 0;
     }
     LATD |= 0x1F;
-    INTCONbits.TMR0IE = 1;
+    AUDIO_TICK_IE = 1;
 }
 
 // === 7 ??????? (? 20ms ???????????????) ===
@@ -193,7 +221,7 @@ void Scan_All_Buttons(void) {
             pause_held = true;
             current_state = STATE_IDLE;
             is_playing = false;
-            if (bluetooth_playback) bt_user_stop=true;
+            if (BT_PLAYBACK) bt_user_stop=true;
             All_Buzzers_Off();
         }
     } else {
@@ -216,38 +244,42 @@ void Scan_All_Buttons(void) {
         old_state!=current_state) ui_playback_status(false);
 }
 
-void __interrupt() ISR(void) {
+void __interrupt(low_priority) ISR(void) {
     // 1. Timer0 (50us ??)??? 5 ?????????????
-    if (INTCONbits.TMR0IF) {
-        INTCONbits.TMR0IF = 0;
-        TMR0L = 56;
+    if (AUDIO_TICK_IE && AUDIO_TICK_IF) {
+        AUDIO_TICK_IF = 0;
+    
 
-        for (uint8_t i = 0; i < ACTIVE_CHANNELS; i++) {
-            if (ch_full_period[i] > 0) {
-                uint16_t cnt = ++ch_counter[i];
-                if (cnt >= ch_full_period[i]) {
-                    ch_counter[i] = 0;
-                    LATD &= ~(1 << i);
-                } else if (cnt == ch_high_ticks[i]) {
-                    LATD |= (1 << i);
-                }
-            } else {
-                LATD |= (1 << i);
-            }
-        }
+        // Fixed masks and 8-bit counters keep the 20 kHz ISR short.
+#define VOICE_TICK(N, MASK) do { \
+    if (ch_full_period[N]) { \
+        if (++ch_counter[N] >= ch_full_period[N]) { \
+            uint8_t accum=(uint8_t)(ch_fraction_carry[N]+ch_period_fraction[N]); \
+            ch_full_period[N]=ch_period_floor[N]+(accum<ch_fraction_carry[N]); \
+            ch_fraction_carry[N]=accum; \
+            ch_counter[N]=0; LATD &= (uint8_t)~(MASK); \
+        } else if (ch_counter[N] == ch_high_ticks[N]) LATD |= (MASK); \
+    } else LATD |= (MASK); \
+} while (0)
+        VOICE_TICK(0, 0x01U); VOICE_TICK(1, 0x02U); VOICE_TICK(2, 0x04U);
+        VOICE_TICK(3, 0x08U); VOICE_TICK(4, 0x10U);
+#undef VOICE_TICK
+
     }
 
     // 2. Timer1 (1ms ??)????? & 20ms ????
-    if (PIR1bits.TMR1IF) {
+    if (PIE1bits.TMR1IE && PIR1bits.TMR1IF) {
         PIR1bits.TMR1IF = 0;
         TMR1H = 0xFC;
         TMR1L = 0x18;
+
+        if (game_active && current_state == STATE_PLAY_MUSIC) ++game_elapsed_ms;
 
         // ??????????????????????????
         if (current_state == STATE_PLAY_MUSIC && delay_ms_counter > 0) {
             delay_ms_counter--;
         }
-        if (current_state == STATE_PLAY_MUSIC) {
+        if (current_state == STATE_PLAY_MUSIC && !game_active) {
             for (uint8_t i = 0; i < ACTIVE_CHANNELS; i++) {
                 if (note_gate_ms_counter[i] > 0 && --note_gate_ms_counter[i] == 0) {
                     base_notes[i] = 0;
@@ -265,10 +297,17 @@ void __interrupt() ISR(void) {
             tick_20ms_flag = 1;
         }
     }
+#if BLUETOOTH_ENABLE
     if (PIR1bits.RCIF || RCSTAbits.OERR) bt_uart_irq();
+#endif
 }
 
 void System_Init(void) {
+    INTCONbits.GIE=0;
+    RCONbits.IPEN=1;
+    IPR1bits.TMR2IP=0;
+    IPR1bits.TMR1IP=0;
+    IPR1bits.RCIP=0;            // Bluetooth UART uses the low-priority vector; ADC owns high.
     OSCCONbits.IRCF = 0b111;    // ????? 8MHz
     OSCTUNEbits.PLLEN = 1;      // ?? 4x PLL -> Fosc = 32MHz
 
@@ -279,11 +318,12 @@ void System_Init(void) {
     TRISB = 0xFF;               // RB0~RB5 ??????
     INTCON2bits.RBPU = 0;       // ?? PORTB ???????
     TRISCbits.TRISC0 = 1;       // RC0 ???????? (?? 10k? ??)
-    // Timer0: 8-bit, 1:2 Prescaler -> 50us ??
-    T0CON = 0b11000000;
-    TMR0L = 56;
-    INTCONbits.TMR0IF = 0;
-    INTCONbits.TMR0IE = 1;
+    // Timer2: hardware auto-reload at 50 us. Timer0 remains available.
+    T0CON = 0;
+    PR2 = 99; TMR2 = 0; T2CON = 0x05; // Fosc/4 / 4 / 100 = 20 kHz, hardware auto-reload.
+
+    AUDIO_TICK_IF = 0;
+    AUDIO_TICK_IE = 1;
     // Timer1: 16-bit, 1:8 Prescaler -> 1ms ??
     T1CON = 0b10110001;
     TMR1H = 0xFC;
@@ -310,7 +350,13 @@ void Execute_Packet(uint8_t ch_cmd, uint8_t note_data) {
 static uint8_t menu_previous=0x0F, menu_stable=0x0F, menu_debounce=0;
 
 static uint8_t menu_raw(void) {
+#if TFT_UART_MIRROR
+    /* Virtual-screen build: RC0 may be left unconnected, so only the PC drives it. */
+    mirror_poll();
+    return (uint8_t)(((PORTB & 0x07U) | 0x08U) & (uint8_t)~mirror_buttons);
+#else
     return (PORTB & 0x07U) | (PORTCbits.RC0 ? 0x08U : 0U);
+#endif
 }
 
 static void menu_reset_buttons(void) {
@@ -351,15 +397,35 @@ static void ui_welcome(void) {
     menu_reset_buttons();
 }
 
+/* Mode menu: only the modes built into this firmware are listed. */
+static const char *const mode_labels[]={"GAME",
+#if BLUETOOTH_ENABLE
+    "BLUETOOTH",
+#endif
+    "SD CARD",
+#if MIC_CHECK_ENABLE
+    "MIC CHECK",
+#endif
+};
+static const uint8_t mode_ids[]={0,
+#if BLUETOOTH_ENABLE
+    1,
+#endif
+    2,
+#if MIC_CHECK_ENABLE
+    3,
+#endif
+};
+#define MODE_COUNT ((uint8_t)sizeof(mode_ids))
+
 static void ui_modes(uint8_t selected) {
-    static const char *const labels[3]={"GAME","BLUETOOTH","SD CARD"};
     tft_fill(BLACK);
     tft_text(4,8,"SELECT MODE",CYAN,BLACK,1);
-    for (uint8_t i=0;i<3;i++) {
-        uint8_t y=(uint8_t)(42U+i*28U);
+    for (uint8_t i=0;i<MODE_COUNT;i++) {
+        uint8_t y=(uint8_t)(36U+i*24U);
         uint16_t bg=(i==selected)?BLUE:BLACK;
         tft_fill_rect(4,y-3,120,22,bg);
-        tft_text(12,y,labels[i],WHITE,bg,1);
+        tft_text(12,y,mode_labels[i],WHITE,bg,1);
     }
     tft_text(3,137,"RB0< RB1> RB2 OK",YELLOW,BLACK,1);
 }
@@ -370,9 +436,9 @@ static uint8_t ui_select_mode(void) {
     menu_reset_buttons();
     for (;;) {
         uint8_t key=menu_event();
-        if (key&1U) { selected=(selected==0)?2:(uint8_t)(selected-1); ui_modes(selected); }
-        else if (key&2U) { selected=(selected==2)?0:(uint8_t)(selected+1); ui_modes(selected); }
-        else if (key&4U) { menu_reset_buttons(); return selected; }
+        if (key&1U) { selected=(selected==0)?(uint8_t)(MODE_COUNT-1U):(uint8_t)(selected-1); ui_modes(selected); }
+        else if (key&2U) { selected=(selected+1U==MODE_COUNT)?0:(uint8_t)(selected+1); ui_modes(selected); }
+        else if (key&4U) { menu_reset_buttons(); return mode_ids[selected]; }
     }
 }
 
@@ -475,6 +541,9 @@ static bool ui_confirm_delete(const char *name) {
 
 static bool sd_prepare(void) {
     sd_music_status=0;
+#if SONG_SOURCE_FLASH
+    return true; /* Song lives in program memory; no card to read. */
+#else
     ui_message("SD CARD","READING CARD");
     PIE1bits.TMR1IE=0;
     OSCTUNEbits.PLLEN=0; // 8 MHz, SPI Fosc/64 = 125 kHz for card initialization.
@@ -494,11 +563,13 @@ static bool sd_prepare(void) {
     TMR1H=0xFC; TMR1L=0x18; PIR1bits.TMR1IF=0;
     PIE1bits.TMR1IE=1;
     return ok;
+#endif
 }
 
 static void play_selected_song(void);
+static void play_game(const char *name, uint8_t index);
 
-static void ui_sd_songs(void) {
+static void ui_sd_songs(bool for_game) {
     if (!sd_prepare()) { ui_error(sd_music_status); return; }
     uint8_t count;
     if (!sd_catalog_count(&count)) { ui_error(14); return; }
@@ -538,8 +609,8 @@ static void ui_sd_songs(void) {
             }
             if (!sd_catalog_select(index)) { ui_error(14); return; }
             menu_reset_buttons();
-            ui_playing(name);
-            play_selected_song();
+            if (for_game) play_game(name,index);
+            else { ui_playing(name); play_selected_song(); }
             if (sd_music_status) ui_error(sd_music_status);
             menu_reset_buttons();
             return; // Playback finishes or long stop: return to mode menu.
@@ -609,10 +680,10 @@ static void play_selected_song(void) {
     is_playing=true;
     current_state=STATE_PLAY_MUSIC;
     All_Buzzers_Off();
-    INTCONbits.TMR0IE=1;
+    AUDIO_TICK_IE=1;
         while (is_playing && (byte_idx + 4UL <= total_bytes)) {
             uint8_t event[4];
-            if (bluetooth_playback) {
+            if (BT_PLAYBACK) {
                 bool showed_wait=false;
                 uint8_t wait_ticks=0;
                 if ((uint32_t)byte_idx+4UL>bt_committed) All_Buzzers_Off();
@@ -663,7 +734,7 @@ static void play_selected_song(void) {
                 PIE1bits.TMR1IE = 1;
                 // ????????? (??? RC0 ???delay_ms_counter ??????????????)
                 while (is_playing && (delay_ms_counter > 0 || current_state == STATE_PAUSED)) {
-                    if (bluetooth_playback) {
+                    if (BT_PLAYBACK) {
                         if (current_state==STATE_PAUSED || delay_ms_counter>150) bt_service();
                         if (delay_ms_counter>50 && (byte_idx&(BT_PREFETCH_BYTES-1U))==0 &&
                             (uint32_t)byte_idx<bt_committed) (void)bt_read_window(byte_idx);
@@ -681,29 +752,36 @@ static void play_selected_song(void) {
             Execute_Packet(ch_cmd, note_data);
         }
     All_Buzzers_Off();
-    INTCONbits.TMR0IE=0;
+    AUDIO_TICK_IE=0;
     current_state=STATE_IDLE;
     is_playing=false;
     Reset_Playback_Effects();
 }
 
+#include "game_runtime.h"
+#if MIC_CHECK_ENABLE
+#include "mic_check.h"
+#endif
+
 void main(void) {
     System_Init();
+    mirror_init();
     sd_spi_setup();
-    INTCONbits.TMR0IE=0;
+    AUDIO_TICK_IE=0;
     current_state=STATE_IDLE;
     is_playing=false;
     tft_init();
+    score_display_init();
     ui_welcome();
     for (;;) {
         uint8_t mode=ui_select_mode();
-        if (mode==2) ui_sd_songs();
+        if (mode==2) ui_sd_songs(false);
+        else if (mode==0) ui_sd_songs(true);
+#if MIC_CHECK_ENABLE
+        else if (mode==3) mic_check();
+#endif
+#if BLUETOOTH_ENABLE
         else if (mode==1) ui_bluetooth_mode();
-        else {
-            ui_message("GAME","COMING SOON");
-            menu_reset_buttons();
-            while (!(menu_event() & (0x08U|0x04U))) { }
-            menu_reset_buttons();
-        }
+#endif
     }
 }

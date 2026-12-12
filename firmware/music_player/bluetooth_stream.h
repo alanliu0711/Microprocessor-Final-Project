@@ -23,12 +23,28 @@
 #define BT_PREFETCH_BYTES 128U
 #define BT_PREBUFFER_BYTES 4096U
 
+#define BT_FRAME_SIZE 36U
+#if BT_SHARE_AUDIO_BUFFER
+#if BT_PREFETCH_BYTES + BT_RX_RING + BT_FRAME_SIZE > PITCH_SAMPLE_COUNT
+#error Bluetooth buffers do not fit in audio_samples
+#endif
+/* RAM is tight with the game linked in. Bluetooth mode never runs together with
+   microphone capture, so its buffers reuse the 256-byte audio_samples array. */
+#define bt_cache audio_samples
+#define bt_rx_ring ((volatile uint8_t *)(audio_samples + BT_PREFETCH_BYTES))
+#define bt_frame (audio_samples + BT_PREFETCH_BYTES + BT_RX_RING)
+#else
 static volatile uint8_t bt_rx_ring[BT_RX_RING];
+#endif
 static volatile uint8_t bt_rx_head=0, bt_rx_tail=0, bt_rx_error=0;
 static uint8_t bt_parse_state=0, bt_frame_type=0, bt_frame_len=0, bt_frame_pos=0;
-static uint8_t bt_frame[36];
+#if !BT_SHARE_AUDIO_BUFFER
+static uint8_t bt_frame[BT_FRAME_SIZE];
+#endif
 static uint16_t bt_frame_crc=0xFFFF, bt_frame_wire_crc=0;
+#if !BT_SHARE_AUDIO_BUFFER
 static uint8_t bt_cache[BT_PREFETCH_BYTES];
+#endif
 static uint32_t bt_cached_start=0xFFFFFFFFUL;
 static uint32_t bt_session=0, bt_start_sector=0, bt_received=0, bt_committed=0;
 static uint32_t bt_total=0;
@@ -318,7 +334,7 @@ static void bt_service(void) {
         case 3:
             bt_frame_len=value; bt_frame_crc=bt_crc_byte(bt_frame_crc,value);
             bt_frame_pos=0;
-            bt_parse_state=(value<=sizeof(bt_frame))?(value?4:5):0;
+            bt_parse_state=(value<=BT_FRAME_SIZE)?(value?4:5):0;
             break;
         case 4:
             bt_frame[bt_frame_pos++]=value;

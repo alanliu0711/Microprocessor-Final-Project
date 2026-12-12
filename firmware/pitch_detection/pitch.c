@@ -22,7 +22,12 @@
 #endif
 
 #pragma config OSC=INTIO67
-#pragma config PWRT=OFF
+#pragma config FCMEN=OFF
+#pragma config IESO=OFF
+// Without this line MCLRE defaults to ON: pin 1 floats once PICkit is unplugged
+// and the chip keeps resetting, so it only worked while MPLAB was running it.
+#pragma config MCLRE=OFF
+#pragma config PWRT=ON // Wait for the supply to settle on a cold power-up.
 #pragma config BOREN=ON
 #pragma config BORV=3
 #pragma config WDT=OFF

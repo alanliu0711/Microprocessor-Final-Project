@@ -150,22 +150,33 @@ static void blank_catalog(void) {
     sector_buffer[0]='P'; sector_buffer[1]='M'; sector_buffer[2]='S'; sector_buffer[3]='1';
     sector_buffer[4]=1; sector_buffer[5]=0; put32(8,1);
 }
-static bool valid_catalog(void) {
-    if (sector_buffer[0]!='P'||sector_buffer[1]!='M'||sector_buffer[2]!='S'||sector_buffer[3]!='1'||
-        sector_buffer[4]!=1||sector_buffer[5]>MAX_SONGS) return false;
-    uint32_t next = get32(8);
-    if (next < 1 || next > sd_capacity_sectors) return false;
-    uint32_t previous_end = 1;
-    for (uint8_t i=0; i<sector_buffer[5]; i++) {
-        uint16_t off = ENTRY_BASE + (uint16_t)i * ENTRY_SIZE;
-        uint32_t start = get32((uint16_t)(off+16));
-        uint32_t bytes = get32((uint16_t)(off+20));
-        uint32_t end = start + (bytes+511UL)/512UL;
-        if (bytes==0 || (bytes&3) || start<previous_end || end>next || end<start) return false;
-        previous_end = end;
-    }
+#include "sd_catalog_validate.h"
+#if SONG_SOURCE_FLASH
+/* No-SD build: one song in program memory, same event format as the card.
+   Deleting and Bluetooth uploads need a card, so they report failure here. */
+#include "flash_song_data.h"
+static bool sd_catalog_count(uint8_t *count) { *count = 1; return true; }
+static bool sd_catalog_entry(uint8_t index, char name[17]) {
+    const char *src = FLASH_SONG_NAME;
+    uint8_t i;
+    if (index) return false;
+    for (i = 0; i < 16 && src[i]; i++) name[i] = src[i];
+    while (i < 17) name[i++] = 0;
     return true;
 }
+static bool sd_catalog_select(uint8_t index) {
+    if (index) return false;
+    selected_start = 0xF1A5UL; /* High-score signature for the flash song. */
+    selected_bytes = sizeof(flash_song);
+    return true;
+}
+static bool sd_catalog_delete(uint8_t index) { (void)index; return false; }
+static bool read_song_event(uint32_t offset, uint8_t event[4]) {
+    if (offset + 4UL > sizeof(flash_song)) { sd_music_status = 13; return false; }
+    for (uint8_t i = 0; i < 4; i++) event[i] = flash_song[(uint16_t)offset + i];
+    return true;
+}
+#else
 static bool sd_catalog_count(uint8_t *count) {
     if (!sd_read_block(0) || !valid_catalog()) return false;
     *count = sector_buffer[5];
@@ -228,6 +239,7 @@ static bool read_song_event(uint32_t offset, uint8_t event[4]) {
     for (uint8_t i=0;i<4;i++) event[i]=sector_buffer[pos+i];
     return true;
 }
+#endif
 static void sd_spi_setup(void) {
     LATCbits.LATC2=1;
     TRISCbits.TRISC2=0; TRISCbits.TRISC3=0;
