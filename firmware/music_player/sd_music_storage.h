@@ -214,6 +214,30 @@ static bool find_or_append_stupid_song(void) {
     return false;
 #endif
 }
+#if SONG_SOURCE_FLASH
+/* No-SD build: one song in program memory, same event format as the card. */
+#include "flash_song_data.h"
+static bool sd_catalog_count(uint8_t *count) { *count = 1; return true; }
+static bool sd_catalog_entry(uint8_t index, char name[17]) {
+    const char *src = FLASH_SONG_NAME;
+    uint8_t i;
+    if (index) return false;
+    for (i = 0; i < 16 && src[i]; i++) name[i] = src[i];
+    while (i < 17) name[i++] = 0;
+    return true;
+}
+static bool sd_catalog_select(uint8_t index) {
+    if (index) return false;
+    selected_start = 0xF1A5UL; /* High-score signature for the flash song. */
+    selected_bytes = (uint16_t)sizeof(flash_song);
+    return true;
+}
+static bool read_song_event(uint16_t offset, uint8_t event[4]) {
+    if ((uint32_t)offset + 4UL > sizeof(flash_song)) { sd_music_status = 13; return false; }
+    for (uint8_t i = 0; i < 4; i++) event[i] = flash_song[offset + i];
+    return true;
+}
+#else
 static bool sd_catalog_count(uint8_t *count) {
     if (!sd_read_block(0) || !valid_catalog()) return false;
     *count = sector_buffer[5];
@@ -246,6 +270,7 @@ static bool read_song_event(uint16_t offset, uint8_t event[4]) {
     for (uint8_t i=0;i<4;i++) event[i]=sector_buffer[pos+i];
     return true;
 }
+#endif
 static void sd_spi_setup(void) {
     LATCbits.LATC2=1;
     TRISCbits.TRISC2=0; TRISCbits.TRISC3=0;

@@ -443,6 +443,9 @@ static void ui_error(uint8_t code) {
 
 static bool sd_prepare(void) {
     sd_music_status=0;
+#if SONG_SOURCE_FLASH
+    return true; /* Song lives in program memory; no card to read. */
+#else
     ui_message("SD CARD","READING CARD");
     PIE1bits.TMR1IE=0;
     OSCTUNEbits.PLLEN=0; // 8 MHz, SPI Fosc/64 = 125 kHz for card initialization.
@@ -466,6 +469,7 @@ static bool sd_prepare(void) {
     TMR1H=0xFC; TMR1L=0x18; PIR1bits.TMR1IF=0;
     PIE1bits.TMR1IE=1;
     return ok;
+#endif
 }
 
 static void play_selected_song(void);

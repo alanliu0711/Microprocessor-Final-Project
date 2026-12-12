@@ -31,6 +31,15 @@
 
 最高分存在 PIC 內部 EEPROM（位址 0x10 起，每首 4 byte：歌曲起始區塊低 16 位元當簽章、分數），依選歌序號存放，斷電不會消失。只有**完整播完**才會更新；長按 RC0 中途結束不算。換卡或重寫曲庫後簽章不符，該首最高分自動歸零。打破紀錄時顯示 `NEW!`。
 
+## 沒有 SD 卡時：歌曲放在 PIC flash
+用一顆 PIC 單獨測遊戲、手邊沒有 SD 卡時，以 `SONG_SOURCE_FLASH=1` 建置。歌曲改從程式記憶體讀，選單、遊戲、畫面與按鍵流程完全相同，選單裡只有這一首歌。
+
+```powershell
+python tools/make_flash_song.py tools/output/love-story.json
+```
+
+產生 `firmware/music_player/flash_song_data.h` 後，在 MPLAB 的 XC8 巨集定義加入 `SONG_SOURCE_FLASH=1` 再建置（或命令列加 `-DSONG_SOURCE_FLASH=1`）。遊戲程式只剩約 6 KB 空間，目前只放得下 `love-story`（5,972 byte，程式空間 79.7%）；其他三首超過 10 KB 放不下。SD 驅動在這個版本不會被呼叫，XC8 會列出 SD 函式「never called」的警告，屬正常。正式整合時改回 0，用 SD 卡曲庫。
+
 ## 電腦上的 TFT 模擬器
 不用上板就能看小螢幕畫面並玩完整一局：
 

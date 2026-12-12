@@ -15,6 +15,12 @@
 #define STORAGE_INCLUDE_SEED 0
 #endif
 
+/* 1: play the song in flash_song_data.h (tools/make_flash_song.py) instead of
+   the SD card, for testing the game on a PIC without a card. */
+#ifndef SONG_SOURCE_FLASH
+#define SONG_SOURCE_FLASH 0
+#endif
+
 #ifndef GAME_MEDIAN_UPPER
 #define GAME_MEDIAN_UPPER 0
 #endif
