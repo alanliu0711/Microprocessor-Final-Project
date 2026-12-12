@@ -1,5 +1,6 @@
 #ifndef GAME_RUNTIME_H
 #define GAME_RUNTIME_H
+#include <string.h>
 /* Integration adapter; included once after player and TFT functions.
    Pure scoring / pitch code and display / capture hardware live in .c modules. */
 GameState game_debug;
@@ -59,79 +60,187 @@ static void game_number(char out[6],uint16_t value) {
     for(i=5;i>0;i--) {out[i-1]=(char)('0'+value%10U);value/=10U;}
 }
 
-/* Both markers share a semitone scale. Keep them in separate lanes so
-   erasing either marker never clears the other marker or the octave ticks. */
-#define GAME_LANE_BOTTOM 124U
-#define GAME_MARKER_HIDDEN 255U
-static uint8_t target_marker_y, heard_marker_y;
-static uint8_t target_name_note, heard_name_note;
+/* Karaoke lane: upcoming targets scroll from the right toward the "now" line.
+   Only the two ends of each bar are redrawn per frame, so SPI time stays small.
+   Times on the lane are kept in scroll ticks (one pixel each) to save RAM. */
+#define KARA_NOW_X 30U
+#define KARA_RIGHT 127U
+#define KARA_TOP 26U
+#define KARA_BOTTOM 124U
+#define KARA_BASE_Y 121U
+#define KARA_SPAN (GAME_RECORDER_HIGH_NOTE - GAME_RECORDER_LOW_NOTE)
+#if KARA_SPAN <= 23
+#define KARA_SEMI_PX 4
+#else
+#define KARA_SEMI_PX 3
+#endif
+#if KARA_SPAN > 30
+#error Karaoke lane fits at most 31 semitones; narrow the recorder range
+#endif
+#define KARA_HORIZON_MS ((uint32_t)(KARA_RIGHT - KARA_NOW_X) * GAME_SCROLL_MS_PER_PX)
+#define KARA_LIT 0x80U /* Flag in kara_note: drawn green. */
+#define KARA_SLOTS 32U /* Longest 5 s window in the repo songs has 22 targets. */
+#define KARA_HIDDEN 255U
 #define GAME_NAME_UNSET 255U
+static uint16_t kara_start[KARA_SLOTS];
+static uint8_t kara_note[KARA_SLOTS], kara_x0[KARA_SLOTS], kara_x1[KARA_SLOTS];
+static uint8_t kara_head, kara_count;
+/* Look-ahead reader: a second cursor over the same song, a few seconds ahead. */
+static uint16_t la_offset;
+static uint32_t la_time;
+static uint8_t la_notes[PLAYER_CHANNELS], la_last;
+static bool la_done;
+static uint8_t heard_y, heard_lit, target_name_note, heard_name_note;
 
-static void game_ruler(void) {
-    tft_fill_rect(63,33,1,93,WHITE);
-    /* Mark octaves on the common ruler between the two lanes. */
-    for (uint8_t note=60;note<=96;note+=12) {
-        uint8_t y=GAME_LANE_BOTTOM-2U*(note-GAME_LANE_LOW_NOTE);
-        tft_fill_rect(58,y,11,1,WHITE);
+static uint8_t kara_note_y(uint8_t note) {
+    return (uint8_t)(KARA_BASE_Y - KARA_SEMI_PX * (note - GAME_RECORDER_LOW_NOTE));
+}
+static uint8_t kara_heard_y(uint16_t hz) {
+    int16_t rel2, y;
+    if (!hz) return KARA_HIDDEN;
+    rel2 = (int16_t)game_pitch_lane_half_steps(hz) - 2 * (int16_t)(GAME_RECORDER_LOW_NOTE - GAME_LANE_LOW_NOTE);
+    y = (int16_t)KARA_BASE_Y - KARA_SEMI_PX * rel2 / 2;
+    if (y < (int16_t)KARA_TOP + 1) y = KARA_TOP + 1;
+    if (y > (int16_t)KARA_BOTTOM - 1) y = KARA_BOTTOM - 1;
+    return (uint8_t)y;
+}
+static uint16_t kara_tick(uint32_t ms) { return (uint16_t)(ms / GAME_SCROLL_MS_PER_PX); }
+static uint8_t kara_x(uint16_t tick, uint16_t now) {
+    uint16_t dx;
+    if (tick <= now) return KARA_NOW_X + 1U;
+    dx = tick - now;
+    if (dx >= (uint16_t)(KARA_RIGHT - KARA_NOW_X)) return KARA_RIGHT + 1U;
+    return (uint8_t)(KARA_NOW_X + 1U + dx);
+}
+static void kara_span(int16_t x0, int16_t x1, uint8_t y, uint16_t color) {
+    if (x0 <= x1) tft_fill_rect((uint8_t)x0, y - 1U, (uint8_t)(x1 - x0 + 1), 3, color);
+}
+static void kara_push(uint32_t start, uint8_t note) {
+    uint8_t i = (uint8_t)((kara_head + kara_count) & (KARA_SLOTS - 1U));
+    kara_start[i] = kara_tick(start); kara_note[i] = note;
+    kara_x0[i] = 1; kara_x1[i] = 0;
+    ++kara_count;
+}
+/* Same target rule as the game loop, applied once per timestamp. */
+static void la_commit(void) {
+    uint8_t note = game_recorder_note(game_middle_note(la_notes, transpose_offset));
+    if (note != la_last) { kara_push(la_time, note); la_last = note; }
+}
+static bool la_step(void) {
+    uint8_t event[4];
+    uint32_t delay;
+    if (la_done || kara_count + 2U > KARA_SLOTS) return false;
+    if ((uint32_t)la_offset + 4UL > selected_bytes || !read_song_event(la_offset, event) ||
+        !game_valid_event(event)) { la_done = true; return false; }
+    la_offset += 4;
+    delay = game_event_delay(event);
+    if (delay) { la_commit(); la_time += delay; }
+    if (event[2] == 0xFE || event[2] == 0xFF) {
+        la_commit();
+        if (la_last) { kara_push(la_time, 0); la_last = 0; }
+        la_done = true;
+    } else if (event[2] >= 1U && event[2] <= PLAYER_CHANNELS) {
+        la_notes[event[2] - 1U] = event[3] <= 127U ? event[3] : 0;
+    }
+    return true;
+}
+/* Read in bursts so the two cursors swap SD sectors at most about once a second. */
+static void la_refill(uint32_t now) {
+    if (la_done || la_time >= now + KARA_HORIZON_MS) return;
+    while (la_time < now + KARA_HORIZON_MS + 1500UL && la_step()) { }
+}
+static void kara_draw(uint32_t now_ms) {
+    uint8_t k, i, next, y, note;
+    int16_t ox0, ox1, nx0, nx1;
+    uint16_t end, now = kara_tick(now_ms);
+    /* Retire bars that have fully passed the now line. */
+    while (kara_count >= 2U && kara_start[(kara_head + 1U) & (KARA_SLOTS - 1U)] <= now) {
+        i = kara_head;
+        note = kara_note[i] & (uint8_t)~KARA_LIT;
+        if (note) kara_span(kara_x0[i], kara_x1[i], kara_note_y(note), BLACK);
+        kara_head = (uint8_t)((kara_head + 1U) & (KARA_SLOTS - 1U));
+        --kara_count;
+    }
+    for (k = 0; k < kara_count; ++k) {
+        uint8_t lit;
+        i = (uint8_t)((kara_head + k) & (KARA_SLOTS - 1U));
+        note = kara_note[i] & (uint8_t)~KARA_LIT;
+        if (!note) continue;
+        next = (uint8_t)((i + 1U) & (KARA_SLOTS - 1U));
+        end = (k + 1U < kara_count) ? kara_start[next] : kara_tick(la_time);
+        y = kara_note_y(note);
+        ox0 = kara_x0[i]; ox1 = kara_x1[i];
+        nx0 = kara_x(kara_start[i], now);
+        nx1 = (int16_t)kara_x(end, now) - 2;
+        if (nx1 > (int16_t)KARA_RIGHT) nx1 = KARA_RIGHT;
+        /* The bar on the now line lights up while the player is in tune. */
+        lit = (kara_start[i] <= now && current_state == STATE_PLAY_MUSIC && game_debug.feedback == 0) ? KARA_LIT : 0U;
+        if (ox0 <= ox1) {
+            kara_span(ox0, ox1 < nx0 - 1 ? ox1 : nx0 - 1, y, BLACK);
+            kara_span(ox0 > nx1 + 1 ? ox0 : nx1 + 1, ox1, y, BLACK);
+        }
+        if (lit != (kara_note[i] & KARA_LIT) || ox0 > ox1) kara_span(nx0, nx1, y, lit ? GREEN : CYAN);
+        else {
+            kara_span(nx0, nx1 < ox0 - 1 ? nx1 : ox0 - 1, y, CYAN);
+            kara_span(nx0 > ox1 + 1 ? nx0 : ox1 + 1, nx1, y, CYAN);
+        }
+        kara_note[i] = (uint8_t)(note | lit);
+        if (nx0 <= nx1) { kara_x0[i] = (uint8_t)nx0; kara_x1[i] = (uint8_t)nx1; }
+        else { kara_x0[i] = 1; kara_x1[i] = 0; }
     }
 }
+static void kara_heard(void) {
+    uint8_t y = current_state == STATE_PAUSED ? KARA_HIDDEN : kara_heard_y(game_debug.heard_hz);
+    uint8_t lit = game_debug.feedback == 0 ? 1U : 0U;
+    if (y == heard_y && lit == heard_lit) return;
+    if (heard_y != KARA_HIDDEN) tft_fill_rect(KARA_NOW_X - 9U, heard_y - 1U, 8, 3, BLACK);
+    if (y != KARA_HIDDEN) tft_fill_rect(KARA_NOW_X - 9U, y - 1U, 8, 3, lit ? GREEN : YELLOW);
+    heard_y = y; heard_lit = lit;
+}
 
-/* Note name above each lane, redrawn only when the note changes. */
+/* Note name above the lane, redrawn only when the note changes. */
 static void game_name(uint8_t x,uint8_t *current,uint8_t next,uint16_t color) {
     char text[GAME_NOTE_NAME_LEN+1U];
     if (*current==next) return;
     *current=next;
     game_note_name(next,text);
-    tft_text(x,18,text,color,BLACK,1);
-}
-
-static uint8_t game_pitch_y(uint16_t hz) {
-    if (!hz) return GAME_MARKER_HIDDEN;
-    return (uint8_t)(GAME_LANE_BOTTOM - game_pitch_lane_half_steps(hz));
-}
-
-static void game_marker(uint8_t x,uint8_t width,uint8_t *current,uint8_t next,uint16_t color) {
-    if (*current==next) return;
-    if (*current!=GAME_MARKER_HIDDEN) tft_fill_rect(x,*current-1U,width,3,BLACK);
-    if (next!=GAME_MARKER_HIDDEN) tft_fill_rect(x,next-1U,width,3,color);
-    *current=next;
+    tft_text(x,14,text,color,BLACK,1);
 }
 
 static void game_screen(const char *name) {
+    char label[3];
     tft_fill(BLACK);
-    tft_text(4,4,name,WHITE,BLACK,1);
-    game_ruler();
-    tft_text(4,148,"RC0 PAUSE / STOP",WHITE,BLACK,1);
-    target_marker_y=heard_marker_y=GAME_MARKER_HIDDEN;
+    tft_text(2,3,name,WHITE,BLACK,1);
+    tft_fill_rect(KARA_NOW_X,KARA_TOP,1,KARA_BOTTOM-KARA_TOP+1U,WHITE);
+    /* C of each octave on the left scale. */
+    for (uint8_t note=GAME_RECORDER_LOW_NOTE;note<=GAME_RECORDER_HIGH_NOTE;++note) {
+        if (note%12U) continue;
+        label[0]='C'; label[1]=(char)('0'+note/12U-1U); label[2]=0;
+        tft_text(1,kara_note_y(note)-3U,label,WHITE,BLACK,1);
+    }
+    tft_text(2,148,"RC0 PAUSE / STOP",WHITE,BLACK,1);
+    heard_y=KARA_HIDDEN; heard_lit=0;
     target_name_note=heard_name_note=GAME_NAME_UNSET;
 }
 
-/* 3-2-1 in the middle of the empty lanes before the accompaniment starts. */
-static void game_countdown(void) {
-    char digit[2]={0,0};
-    for (uint8_t n=3;n>0;--n) {
-        digit[0]=(char)('0'+n);
-        tft_text(52,62,digit,WHITE,BLACK,4);
-        tick_20ms_flag=0;
-        for (uint8_t t=0;t<50U;) if (tick_20ms_flag) {tick_20ms_flag=0;++t;}
-    }
-    tft_fill_rect(52,62,24,32,BLACK);
-    game_ruler();
-}
-
-static void game_screen_field(uint8_t field) {
+static void game_screen_field(uint8_t field,uint32_t now) {
     char number[6];
     if(field==0) {
-        game_marker(12,44,&target_marker_y,
-                    game_pitch_y(game_note_hz(game_debug.target_note)),CYAN);
-        game_marker(71,44,&heard_marker_y,game_pitch_y(game_debug.heard_hz),YELLOW);
-        game_name(4,&target_name_note,game_debug.target_note,CYAN);
+        kara_draw(now);
+        kara_heard();
+        game_name(2,&target_name_note,game_debug.target_note,CYAN);
     } else if(field==1) {
         game_name(68,&heard_name_note,
                   current_state==STATE_PAUSED?0:game_hz_to_note(game_debug.heard_hz),YELLOW);
     } else if(field==2) {
         const char *state;
+        char ready[11];
         if(current_state==STATE_PAUSED) state="PAUSED    ";
+        else if(now<GAME_LEAD_IN_MS) {
+            uint8_t left=(uint8_t)((GAME_LEAD_IN_MS-now+999UL)/1000UL);
+            memcpy(ready,"READY     ",11); ready[6]=(char)('0'+(left>9U?9U:left));
+            state=ready;
+        }
         else if(!game_debug.target_hz) state="REST/RANGE";
         else if(pitch_debug.status==5) state="ADC WAIT  ";
         else if(pitch_debug.status==3) state="CLIP      ";
@@ -140,10 +249,10 @@ static void game_screen_field(uint8_t field) {
         else if(game_debug.feedback<0) state="TOO LOW   ";
         else if(game_debug.feedback>0) state="TOO HIGH  ";
         else state="IN TUNE   ";
-        tft_text(4,132,state,YELLOW,BLACK,1);
+        tft_text(2,134,state,YELLOW,BLACK,1);
     } else {
         game_number(number,game_debug.score);
-        tft_text(94,132,number,WHITE,BLACK,1);
+        tft_text(96,134,number,WHITE,BLACK,1);
     }
 }
 
@@ -174,7 +283,7 @@ static void game_buttons(uint8_t *held_ticks,bool *long_stop) {
                 game_debug.feedback=game_debug.target_hz ? 2 : 3;
                 game_capture_start();
             }
-            game_screen_field(2);
+            game_screen_field(2,game_now());
         }
         *held_ticks=0;
     }
@@ -226,7 +335,7 @@ static bool game_read_next(uint16_t *offset,uint8_t event[4],uint32_t *deadline)
 static void game_round(const char *name,uint8_t index) {
     uint16_t offset=0,last_score=65535U;
     uint8_t event[4],held=0,field=1;
-    uint32_t deadline=0,now,last_ui=0,last_target_ui=0,late;
+    uint32_t deadline=GAME_LEAD_IN_MS,now,last_ui=0,last_target_ui=0,late;
     bool long_stop=false,ended=false;
     loaded_song_sector=0xFFFFFFFFUL;
     sd_music_status=0;
@@ -241,7 +350,12 @@ static void game_round(const char *name,uint8_t index) {
     if(!game_valid_header(event)) {sd_music_status=16;return;}
     offset=4;
     if(!game_read_next(&offset,event,&deadline)) return;
-    game_countdown();
+    /* Fill the look-ahead before the clock starts so the first bars are on screen. */
+    la_offset=4; la_time=GAME_LEAD_IN_MS; la_last=0; la_done=false;
+    memset(la_notes,0,sizeof(la_notes));
+    kara_head=kara_count=0;
+    la_refill(0);
+    game_screen_field(0,0);
     All_Buzzers_Off();
     INTCONbits.GIEL=0;game_elapsed_ms=0;INTCONbits.GIEL=1;
     current_state=STATE_PLAY_MUSIC;game_active=true;is_playing=true;
@@ -261,6 +375,7 @@ static void game_round(const char *name,uint8_t index) {
             if(!game_read_next(&offset,event,&deadline)) {is_playing=false;break;}
         }
         if(!is_playing) break;
+        la_refill(now);
         game_target(&game_debug,
                     game_recorder_note(game_middle_note(base_notes,transpose_offset)),now);
         game_pitch_service();
@@ -268,9 +383,9 @@ static void game_round(const char *name,uint8_t index) {
             last_score=game_debug.score;score_display_write(last_score);
         }
         if(now-last_target_ui>=GAME_TARGET_UI_MS) {
-            last_target_ui=now;game_screen_field(0);
+            last_target_ui=now;game_screen_field(0,now);
         } else if(now-last_ui>=GAME_UI_INTERVAL_MS) {
-            last_ui=now;game_screen_field(field);field=(field>=3U)?1U:(uint8_t)(field+1U);
+            last_ui=now;game_screen_field(field,now);field=(field>=3U)?1U:(uint8_t)(field+1U);
         }
     }
     audio_stop();

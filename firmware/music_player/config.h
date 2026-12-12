@@ -43,6 +43,10 @@
 #define GAME_UI_INTERVAL_MS 200U /* Only one short field per update. */
 #define GAME_TARGET_UI_MS 80U /* Target has priority over slower telemetry. */
 #define GAME_STOP_HOLD_MS 2000U
+/* Karaoke lane: ms per pixel of scroll (40 = 25 px/s, about 3.9 s visible ahead)
+   and the silent lead-in that lets the first notes scroll in before the song. */
+#define GAME_SCROLL_MS_PER_PX 40U
+#define GAME_LEAD_IN_MS 3000U
 
 #define PITCH_SAMPLE_RATE 16000UL
 #define PITCH_SAMPLE_COUNT 256U

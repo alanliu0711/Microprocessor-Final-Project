@@ -407,49 +407,119 @@ function gamePitchService(){
 }
 const gameNumber = v => String(v).padStart(5,'0');
 
-const LANE_BOTTOM = 124, HIDDEN = 255, UNSET = 255;
-let targetMarkerY = HIDDEN, heardMarkerY = HIDDEN, targetNameNote = UNSET, heardNameNote = UNSET;
-const pitchY = hz => hz ? LANE_BOTTOM - laneHalfSteps(hz) : HIDDEN;
-function gameRuler(){
-  fillRect(63,33,1,93,WHITE);
-  for (let note=60;note<=96;note+=12) fillRect(58, LANE_BOTTOM - 2*(note-LANE_LOW), 11, 1, WHITE);
+/* Karaoke lane (game_runtime.h): bars scroll left toward the now line. */
+const HIDDEN = 255, UNSET = 255;
+const KARA_NOW_X = 30, KARA_RIGHT = 127, KARA_TOP = 26, KARA_BOTTOM = 124, KARA_BASE_Y = 121;
+const KARA_SPAN = C.GAME_RECORDER_HIGH_NOTE - C.GAME_RECORDER_LOW_NOTE;
+const KARA_SEMI_PX = KARA_SPAN <= 23 ? 4 : 3;
+const KARA_HORIZON_MS = (KARA_RIGHT - KARA_NOW_X) * C.GAME_SCROLL_MS_PER_PX;
+const KARA_SLOTS = 32, KARA_LIT = 0x80;
+const kStart = new Uint16Array(KARA_SLOTS), kNote = new Uint8Array(KARA_SLOTS), kX0 = new Uint8Array(KARA_SLOTS), kX1 = new Uint8Array(KARA_SLOTS);
+let kHead = 0, kCount = 0;
+let la = null;  /* {song, pos, time, notes, last, done} */
+let heardY = HIDDEN, heardLit = 0, targetNameNote = UNSET, heardNameNote = UNSET;
+const karaNoteY = note => KARA_BASE_Y - KARA_SEMI_PX*(note - C.GAME_RECORDER_LOW_NOTE);
+function karaHeardY(hz){
+  if (!hz) return HIDDEN;
+  const rel2 = laneHalfSteps(hz) - 2*(C.GAME_RECORDER_LOW_NOTE - LANE_LOW);
+  let y = KARA_BASE_Y - Math.trunc(KARA_SEMI_PX*rel2/2);
+  return Math.max(KARA_TOP+1, Math.min(KARA_BOTTOM-1, y));
 }
-function gameMarker(x,w,which,next,color){
-  const cur = which === 't' ? targetMarkerY : heardMarkerY;
-  if (cur === next) return;
-  if (cur !== HIDDEN) fillRect(x,cur-1,w,3,BLACK);
-  if (next !== HIDDEN) fillRect(x,next-1,w,3,color);
-  if (which === 't') targetMarkerY = next; else heardMarkerY = next;
+const karaTick = ms => Math.floor(ms / C.GAME_SCROLL_MS_PER_PX) & 0xFFFF;
+function karaX(tick,now){
+  if (tick <= now) return KARA_NOW_X + 1;
+  const dx = tick - now;
+  return dx >= KARA_RIGHT - KARA_NOW_X ? KARA_RIGHT + 1 : KARA_NOW_X + 1 + dx;
+}
+function karaSpan(x0,x1,y,color){ if (x0 <= x1) fillRect(x0, y-1, x1-x0+1, 3, color); }
+function karaPush(start,note){
+  const i = (kHead + kCount) & (KARA_SLOTS-1);
+  kStart[i] = karaTick(start); kNote[i] = note; kX0[i] = 1; kX1[i] = 0; kCount++;
+}
+function laCommit(){
+  const note = recorderNote(middleNote(la.notes, transposeOffset));
+  if (note !== la.last){ karaPush(la.time, note); la.last = note; }
+}
+function laStep(){
+  const ev = la.song.events;
+  if (la.done || kCount + 2 > KARA_SLOTS) return false;
+  if (la.pos + 3 > ev.length){ la.done = true; return false; }
+  const delay = Math.floor(ev[la.pos]*C.GAME_TEMPO_PERCENT/100), cmd = ev[la.pos+1], note = ev[la.pos+2];
+  la.pos += 3;
+  if (delay){ laCommit(); la.time += delay; }
+  if (cmd === 0xFE || cmd === 0xFF){
+    laCommit();
+    if (la.last){ karaPush(la.time, 0); la.last = 0; }
+    la.done = true;
+  } else if (cmd >= 1 && cmd <= 5) la.notes[cmd-1] = note <= 127 ? note : 0;
+  return true;
+}
+function laRefill(now){
+  if (la.done || la.time >= now + KARA_HORIZON_MS) return;
+  while (la.time < now + KARA_HORIZON_MS + 1500 && laStep()) {}
+}
+function karaDraw(nowMs){
+  const now = karaTick(nowMs);
+  while (kCount >= 2 && kStart[(kHead+1) & (KARA_SLOTS-1)] <= now){
+    const note = kNote[kHead] & ~KARA_LIT;
+    if (note) karaSpan(kX0[kHead], kX1[kHead], karaNoteY(note), BLACK);
+    kHead = (kHead+1) & (KARA_SLOTS-1); kCount--;
+  }
+  for (let k=0;k<kCount;k++){
+    const i = (kHead+k) & (KARA_SLOTS-1), note = kNote[i] & ~KARA_LIT;
+    if (!note) continue;
+    const end = k+1 < kCount ? kStart[(i+1) & (KARA_SLOTS-1)] : karaTick(la.time);
+    const y = karaNoteY(note), ox0 = kX0[i], ox1 = kX1[i];
+    const nx0 = karaX(kStart[i], now);
+    let nx1 = karaX(end, now) - 2; if (nx1 > KARA_RIGHT) nx1 = KARA_RIGHT;
+    const lit = (kStart[i] <= now && currentState === STATE_PLAY && G.feedback === 0) ? KARA_LIT : 0;
+    if (ox0 <= ox1){
+      karaSpan(ox0, Math.min(ox1, nx0-1), y, BLACK);
+      karaSpan(Math.max(ox0, nx1+1), ox1, y, BLACK);
+    }
+    if (lit !== (kNote[i] & KARA_LIT) || ox0 > ox1) karaSpan(nx0, nx1, y, lit ? GREEN : CYAN);
+    else {
+      karaSpan(nx0, Math.min(nx1, ox0-1), y, CYAN);
+      karaSpan(Math.max(nx0, ox1+1), nx1, y, CYAN);
+    }
+    kNote[i] = note | lit;
+    if (nx0 <= nx1){ kX0[i] = nx0; kX1[i] = nx1; } else { kX0[i] = 1; kX1[i] = 0; }
+  }
+}
+function karaHeard(){
+  const y = currentState === STATE_PAUSED ? HIDDEN : karaHeardY(G.heard_hz);
+  const lit = G.feedback === 0 ? 1 : 0;
+  if (y === heardY && lit === heardLit) return;
+  if (heardY !== HIDDEN) fillRect(KARA_NOW_X-9, heardY-1, 8, 3, BLACK);
+  if (y !== HIDDEN) fillRect(KARA_NOW_X-9, y-1, 8, 3, lit ? GREEN : YELLOW);
+  heardY = y; heardLit = lit;
 }
 function gameName(x,which,next,color){
   const cur = which === 't' ? targetNameNote : heardNameNote;
   if (cur === next) return;
   if (which === 't') targetNameNote = next; else heardNameNote = next;
-  tftText(x,18,noteName(next),color,BLACK,1);
+  tftText(x,14,noteName(next),color,BLACK,1);
 }
 function gameScreen(name){
   tftFill(BLACK);
-  tftText(4,4,name,WHITE,BLACK,1);
-  gameRuler();
-  tftText(4,148,'RC0 PAUSE / STOP',WHITE,BLACK,1);
-  targetMarkerY = heardMarkerY = HIDDEN;
+  tftText(2,3,name,WHITE,BLACK,1);
+  fillRect(KARA_NOW_X, KARA_TOP, 1, KARA_BOTTOM-KARA_TOP+1, WHITE);
+  for (let note=C.GAME_RECORDER_LOW_NOTE; note<=C.GAME_RECORDER_HIGH_NOTE; note++)
+    if (note % 12 === 0) tftText(1, karaNoteY(note)-3, 'C' + (Math.floor(note/12)-1), WHITE,BLACK,1);
+  tftText(2,148,'RC0 PAUSE / STOP',WHITE,BLACK,1);
+  heardY = HIDDEN; heardLit = 0;
   targetNameNote = heardNameNote = UNSET;
 }
-async function gameCountdown(){
-  for (let n=3;n>0;n--){ tftText(52,62,String(n),WHITE,BLACK,4); await sleep(1000); }
-  fillRect(52,62,24,32,BLACK);
-  gameRuler();
-}
-function gameScreenField(field){
+function gameScreenField(field,now){
   if (field === 0){
-    gameMarker(12,44,'t',pitchY(noteHz(G.target_note)),CYAN);
-    gameMarker(71,44,'h',pitchY(G.heard_hz),YELLOW);
-    gameName(4,'t',G.target_note,CYAN);
+    karaDraw(now); karaHeard();
+    gameName(2,'t',G.target_note,CYAN);
   } else if (field === 1){
     gameName(68,'h', currentState === STATE_PAUSED ? 0 : hzToNote(G.heard_hz), YELLOW);
   } else if (field === 2){
     let s;
     if (currentState === STATE_PAUSED) s = 'PAUSED    ';
+    else if (now < C.GAME_LEAD_IN_MS) s = 'READY ' + Math.min(9, Math.ceil((C.GAME_LEAD_IN_MS-now)/1000)) + '   ';
     else if (!G.target_hz) s = 'REST/RANGE';
     else if (pitch.status === 3) s = 'CLIP      ';
     else if (pitch.status === 2) s = 'SILENT    ';
@@ -457,8 +527,8 @@ function gameScreenField(field){
     else if (G.feedback < 0) s = 'TOO LOW   ';
     else if (G.feedback > 0) s = 'TOO HIGH  ';
     else s = 'IN TUNE   ';
-    tftText(4,132,s,YELLOW,BLACK,1);
-  } else tftText(94,132,gameNumber(G.score),WHITE,BLACK,1);
+    tftText(2,134,s,YELLOW,BLACK,1);
+  } else tftText(96,134,gameNumber(G.score),WHITE,BLACK,1);
 }
 
 let heldTicks = 0, longStop = false, lastTick = 0;
@@ -480,7 +550,7 @@ function gameButtons(){
         G.last = gameNow(); G.heard_hz = 0; G.feedback = G.target_hz ? 2 : 3;
         gameCaptureStart();
       }
-      gameScreenField(2);
+      gameScreenField(2,gameNow());
     }
     heldTicks = 0;
   }
@@ -488,7 +558,7 @@ function gameButtons(){
 
 async function gameRound(song,index){
   const ev = song.events;
-  let pos = 3, deadline = 0, lastScore = -1, lastUi = 0, lastTargetUi = 0, field = 1, ended = false;
+  let pos = 3, deadline = C.GAME_LEAD_IN_MS, lastScore = -1, lastUi = 0, lastTargetUi = 0, field = 1, ended = false;
   const readNext = () => {
     if (pos + 3 > ev.length) return null;
     const e = {delay: Math.floor(ev[pos]*C.GAME_TEMPO_PERCENT/100), cmd: ev[pos+1], note: ev[pos+2]};
@@ -499,7 +569,10 @@ async function gameRound(song,index){
   scoreDisplayWrite(0);
   menuResetButtons();
   let event = readNext();
-  await gameCountdown();
+  la = {song, pos:3, time:C.GAME_LEAD_IN_MS, notes:[0,0,0,0,0], last:0, done:false};
+  kHead = kCount = 0;
+  laRefill(0);
+  gameScreenField(0,0);
   allBuzzersOff();
   clockReset(); running = true;
   currentState = STATE_PLAY; gameActive = true; isPlaying = true; heldTicks = 0; longStop = false;
@@ -518,11 +591,12 @@ async function gameRound(song,index){
       if (!event){ isPlaying = false; break; }
     }
     if (!isPlaying) break;
+    laRefill(now);
     gameTarget(G, recorderNote(middleNote(baseNotes, transposeOffset)), now);
     gamePitchService();
     if (G.score !== lastScore){ lastScore = G.score; scoreDisplayWrite(lastScore); }
-    if (now - lastTargetUi >= C.GAME_TARGET_UI_MS){ lastTargetUi = now; gameScreenField(0); }
-    else if (now - lastUi >= C.GAME_UI_INTERVAL_MS){ lastUi = now; gameScreenField(field); field = field >= 3 ? 1 : field+1; }
+    if (now - lastTargetUi >= C.GAME_TARGET_UI_MS){ lastTargetUi = now; gameScreenField(0,now); }
+    else if (now - lastUi >= C.GAME_UI_INTERVAL_MS){ lastUi = now; gameScreenField(field,now); field = field >= 3 ? 1 : field+1; }
   }
   const now = ended ? deadline : gameNow();
   gameActive = false; running = false;
