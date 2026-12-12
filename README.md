@@ -1,12 +1,12 @@
 # PIC18F4520 藍牙／SD 五聲道音樂播放器
 
-**v2.0：整合版已實機測試。** 單顆 PIC18F4520 接收主機透過 HC-05 傳來的歌曲事件，一邊寫入 microSD，一邊以五個無源蜂鳴器播放。也可從 SD 曲庫選歌、播放或刪除。TFT 顯示模式、歌名、播放狀態與即時效果。先前的異常音已確認是蜂鳴器接線問題。
+**v2.0 的播放器已實機測試；目前主分支另加入待完整上板驗證的直笛遊戲。** 單顆 PIC18F4520 接收主機透過 HC-05 傳來的歌曲事件，一邊寫入 microSD，一邊以五個無源蜂鳴器播放。也可從 SD 曲庫選歌、播放或刪除。TFT 顯示模式、歌名、播放狀態與即時效果。先前的異常音已確認是蜂鳴器接線問題。
 
-**直笛遊戲已整合進同一份韌體**（模式選單 `GAME`）：吹奏時即時辨識音高、判分，TFT 顯示卡拉 OK 式預告音條，TM1637 顯示分數，詳見 [GAME_GUIDE.md](GAME_GUIDE.md)。`firmware/pitch_detection/` 是獨立音高辨識原型。`firmware/bluetooth_test/` 保留 HC-05／TM1637 獨立測試紀錄，正式版使用 TFT。
+**直笛遊戲已整合進同一份韌體**（模式選單 `GAME`）：吹奏時即時辨識音高、判分，TFT 顯示卡拉 OK 式預告音條，TM1637 顯示分數，詳見 [GAME_GUIDE.md](GAME_GUIDE.md)。`firmware/pitch_detection/` 是獨立音高辨識原型。`firmware/bluetooth_test/` 保留 HC-05／TM1637 獨立測試紀錄，正式版同時使用 TFT 與遊戲分數用的 TM1637。
 
 ## 使用
 
-1. 將整個 `firmware/music_player/` 放進同一個 MPLAB X PIC18F4520 專案（XC8 `-O2`），Source Files 加入 `music_player.c`、`game_core.c`、`pitch_engine.c`、`audio_capture.c`、`score_display.c` 這 5 支 `.c`，`.h` 放同目錄即可。不加巨集直接建置就是正式版；詳見[播放器說明](firmware/music_player/README.md)。
+1. 將整個 `firmware/music_player/` 放進同一個 MPLAB X PIC18F4520 專案（XC8 4.00、`-O2`），Source Files 加入 `music_player.c`、`game_core.c`、`pitch_engine.c`、`audio_capture.c`、`score_display.c` 這 5 支 `.c`，`.h` 放同目錄即可。不加巨集直接建置就是正式版；詳見[播放器說明](firmware/music_player/README.md)。
 2. 依 [PINS.md](PINS.md) 接線並燒錄，按 RB2 進入模式選單。
 3. 選 **SD CARD** 可選歌、播放與刪除。選 **BLUETOOTH** 後等待 `WAIT PC`，在主機端使用已配對 HC-05 的**傳出 COM 埠**：
 
@@ -26,7 +26,7 @@
 | 刪除確認 | — | — | 確認刪除 | 取消 |
 | 播放中 | 單擊升調／雙擊降調 | 單擊加速／雙擊減速 | 單擊顫音／雙擊切換占空比 | 短按暫停／繼續；長按約兩秒終止 |
 
-每首歌結束、終止或播放出錯後，效果恢復預設值。播放畫面顯示移調、速度、顫音、占空比和播放／暫停狀態。詳細操作、SD 格式、續傳和錯誤碼見 [播放器說明](firmware/music_player/README.md)。
+每首歌結束、終止或播放出錯後，效果恢復預設值。播放畫面顯示移調、速度、顫音、占空比和播放／暫停狀態。詳細操作、SD 格式、續傳和錯誤碼見 [播放器說明](firmware/music_player/README.md)。遊戲接線、操作和建置限制見 [遊戲說明](GAME_GUIDE.md)。
 
 ## 資料流與限制
 
@@ -40,6 +40,6 @@ SD 使用專用的 `PMS1` **原始區塊格式，並非 FAT**；電腦不能當�
 | --- | --- |
 | [`firmware/music_player/`](firmware/music_player/) | 正式播放器韌體與詳細說明 |
 | [`tools/`](tools/) | MIDI 轉譯、藍牙傳歌、桌面試聽與範例歌曲 |
-| [`firmware/pitch_detection/`](firmware/pitch_detection/) | 未整合的直笛音高辨識原型 |
+| [`firmware/pitch_detection/`](firmware/pitch_detection/) | 獨立的音高辨識實驗；遊戲使用 `music_player/` 內的整合模組 |
 | [`firmware/bluetooth_test/`](firmware/bluetooth_test/) | HC-05／TM1637 獨立硬體測試紀錄 |
 | [PINS.md](PINS.md) | 正式版腳位與 SPI 共用接線 |

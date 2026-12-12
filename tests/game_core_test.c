@@ -65,7 +65,7 @@ int main(void) {
     }
     for (i=1;i<128;++i) {
         uint8_t r=game_recorder_note((uint8_t)i);
-        CHECK(r>=GAME_RECORDER_LOW_NOTE && r<=GAME_RECORDER_HIGH_NOTE && r%12==i%12);
+        CHECK((unsigned)r>=GAME_RECORDER_LOW_NOTE && (unsigned)r<=GAME_RECORDER_HIGH_NOTE && (unsigned)(r%12)==i%12);
     }
     CHECK(game_effective_note(57,0)==69);
     CHECK(game_effective_note(0,12)==0);
