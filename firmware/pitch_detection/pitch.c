@@ -5,16 +5,24 @@
 #define SAMPLE_RATE 16000UL
 #define SAMPLE_COUNT 256u
 #define COMPARE_COUNT 128u
-#define MIN_AMPLITUDE 30u
+#define MIN_AMPLITUDE 12u
+#define HIGH_GAIN_EXIT_SPAN 200u
+#define HIGH_GAIN_ENTER_SPAN 150u
+#define DC_CENTER_MIN 128u
+#define DC_CENTER_MAX 896u
 #define MIN_PITCH_HZ 126u
 #define MAX_PITCH_HZ 2400u
 #define MIN_LAG (SAMPLE_RATE/MAX_PITCH_HZ)
 #define MAX_LAG ((SAMPLE_RATE+MIN_PITCH_HZ-1u)/MIN_PITCH_HZ+1u)
 #define YIN_SCALE 256u
-#define YIN_THRESHOLD 38u // 0.15 in Q8
+#define YIN_THRESHOLD 51u // 0.20 in Q8
 
 #ifndef PITCH_DEBUG_WAVEFORM
 #define PITCH_DEBUG_WAVEFORM 0
+#endif
+
+#if SAMPLE_COUNT!=256u
+#error Capture loop and DC average assume 256 samples
 #endif
 
 #if COMPARE_COUNT+MAX_LAG>SAMPLE_COUNT
@@ -22,12 +30,7 @@
 #endif
 
 #pragma config OSC=INTIO67
-#pragma config FCMEN=OFF
-#pragma config IESO=OFF
-// Without this line MCLRE defaults to ON: pin 1 floats once PICkit is unplugged
-// and the chip keeps resetting, so it only worked while MPLAB was running it.
-#pragma config MCLRE=OFF
-#pragma config PWRT=ON // Wait for the supply to settle on a cold power-up.
+#pragma config PWRT=OFF
 #pragma config BOREN=ON
 #pragma config BORV=3
 #pragma config WDT=OFF
@@ -35,7 +38,14 @@
 #pragma config XINST=OFF
 #pragma config PBADEN=OFF
 
-static uint16_t samples[SAMPLE_COUNT];
+typedef struct{
+    uint16_t low;
+    uint16_t high;
+    uint16_t dc;
+    uint8_t saturated;
+}CaptureStats;
+
+static uint8_t samples[SAMPLE_COUNT];
 
 static void adc_init(void){
     CMCON=0x07;
@@ -81,12 +91,12 @@ static void uart_number(uint16_t number){
 #if PITCH_DEBUG_WAVEFORM
 #define WAVE_INTERVAL 4u
 
-static void uart_wave(void){
+static void uart_wave(uint8_t high_gain,uint16_t base){
     static const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     // W2: followed by two printable characters per 10-bit ADC sample.
     uart_text("W2:");
     for(uint16_t i=0;i<SAMPLE_COUNT;i++){
-        uint16_t sample=samples[i];
+        uint16_t sample=high_gain?(base+samples[i]):((uint16_t)samples[i]<<2);
         uart_put(alphabet[sample>>6]);
         uart_put(alphabet[sample&0x3Fu]);
     }
@@ -94,28 +104,86 @@ static void uart_wave(void){
 }
 #endif
 
-static void capture_audio(void){
+static uint16_t clamp_dc_center(uint16_t dc){
+    if(dc<DC_CENTER_MIN){
+        return DC_CENTER_MIN;
+    }
+    if(dc>DC_CENTER_MAX){
+        return DC_CENTER_MAX;
+    }
+    return dc;
+}
+
+static void capture_audio(uint8_t high_gain,uint16_t base,CaptureStats *stats){
+    uint16_t low=1023u;
+    uint16_t high=0u;
+    uint32_t sum=0UL;
+    uint8_t saturated=0u;
+    uint8_t *dst=samples;
+    uint8_t count=0u;
+
     T2CON=0x01; // Timer2 off; prescaler 1:4, postscaler 1:1
     PR2=(uint8_t)(_XTAL_FREQ/(4UL*4UL*SAMPLE_RATE)-1UL); // 124 at 32 MHz
     TMR2=0;
     PIR1bits.TMR2IF=0;
     T2CONbits.TMR2ON=1;
-    for(uint16_t i=0;i<SAMPLE_COUNT;i++){
-        while(!PIR1bits.TMR2IF){
-        }
-        PIR1bits.TMR2IF=0;
-        ADCON0bits.GO=1;
-        while(ADCON0bits.GO){
-        }
-        samples[i]=((uint16_t)ADRESH<<8)|ADRESL;
+    if(high_gain){
+        do{
+            while(!PIR1bits.TMR2IF){
+            }
+            PIR1bits.TMR2IF=0;
+            ADCON0bits.GO=1;
+            while(ADCON0bits.GO){
+            }
+            uint16_t raw=((uint16_t)ADRESH<<8)|ADRESL;
+            if(raw<low){
+                low=raw;
+            }
+            if(raw>high){
+                high=raw;
+            }
+            sum+=raw;
+            uint16_t diff=raw-base;
+            if(diff>255u){
+                saturated=1u;
+                diff=raw<base?0u:255u;
+            }
+            *dst++=(uint8_t)diff;
+        }while(++count);
+    }else{
+        do{
+            while(!PIR1bits.TMR2IF){
+            }
+            PIR1bits.TMR2IF=0;
+            ADCON0bits.GO=1;
+            while(ADCON0bits.GO){
+            }
+            uint16_t raw=((uint16_t)ADRESH<<8)|ADRESL;
+            if(raw<low){
+                low=raw;
+            }
+            if(raw>high){
+                high=raw;
+            }
+            sum+=raw;
+            *dst++=(uint8_t)(raw>>2);
+        }while(++count);
     }
     T2CONbits.TMR2ON=0;
+    stats->low=low;
+    stats->high=high;
+    stats->dc=(uint16_t)(sum>>8);
+    stats->saturated=saturated;
 }
 
 static uint16_t estimate_pitch(const uint8_t *audio){
     uint32_t cumulative=0;
     uint16_t left=YIN_SCALE;
     uint16_t center=YIN_SCALE;
+    uint8_t bestLag=0;
+    uint16_t bestLeft=YIN_SCALE;
+    uint16_t bestCenter=YIN_SCALE;
+    uint16_t bestRight=YIN_SCALE;
 
     for(uint8_t lag=1;lag<=MAX_LAG;lag++){
         uint32_t sum=0;
@@ -132,24 +200,37 @@ static uint16_t estimate_pitch(const uint8_t *audio){
         // The 8-bit input keeps sum * 256 within uint32_t.
         uint32_t mean=cumulative/lag;
         uint16_t right=mean?(uint16_t)((sum*YIN_SCALE+mean/2u)/mean):YIN_SCALE;
-        if(lag>MIN_LAG&&center<YIN_THRESHOLD&&center<left&&center<=right){
-            // Interpolate the first sufficiently deep valley in 1/256 samples.
-            int32_t curvature=(int32_t)left-2L*center+right;
-            int32_t offset=((int32_t)left-right)*((int32_t)YIN_SCALE/2)/curvature;
-            uint16_t period=(uint16_t)((int32_t)(lag-1u)*YIN_SCALE+offset);
-            uint16_t hz=(uint16_t)((SAMPLE_RATE*YIN_SCALE+period/2u)/period);
-            if(hz>=MIN_PITCH_HZ&&hz<=MAX_PITCH_HZ){
-                return hz;
+        if(lag>MIN_LAG){
+            if(center<YIN_THRESHOLD){
+                if(center<bestCenter){
+                    bestLag=(uint8_t)(lag-1u);
+                    bestLeft=left;
+                    bestCenter=center;
+                    bestRight=right;
+                }
+            }else if(bestLag){
+                break;
             }
         }
         left=center;
         center=right;
     }
+    if(bestLag&&bestCenter<=bestLeft&&bestCenter<=bestRight){
+        // Interpolate the deepest valley within the first dip in 1/256 samples.
+        int32_t curvature=(int32_t)bestLeft-2L*bestCenter+bestRight;
+        int32_t offset=curvature>0L?((int32_t)bestLeft-bestRight)*((int32_t)YIN_SCALE/2)/curvature:0L;
+        uint16_t period=(uint16_t)((int32_t)bestLag*YIN_SCALE+offset);
+        uint16_t hz=(uint16_t)((SAMPLE_RATE*YIN_SCALE+period/2u)/period);
+        if(hz>=MIN_PITCH_HZ&&hz<=MAX_PITCH_HZ){
+            return hz;
+        }
+    }
     return 0;
 }
 
 void main(void){
-    static uint8_t quantized[SAMPLE_COUNT];
+    uint8_t high_gain=1u;
+    uint16_t dc_center=512u;
     OSCTUNEbits.PLLEN=0;
     OSCCON=0x70; // Select 8 MHz internal oscillator on primary clock for 4x PLL.
     while(!OSCCONbits.IOFS){
@@ -163,27 +244,32 @@ void main(void){
     uint8_t batchesUntilWave=0;
 #endif
     while(1){
-        uint16_t low=1023;
-        uint16_t high=0;
-        capture_audio();
-        for(uint16_t i=0;i<SAMPLE_COUNT;i++){
-            if(samples[i]<low){
-                low=samples[i];
+        CaptureStats stats;
+        uint8_t used_high_gain=high_gain;
+        uint16_t capture_base=dc_center-128u;
+        capture_audio(used_high_gain,capture_base,&stats);
+        if(used_high_gain&&(stats.saturated||(stats.high-stats.low)>HIGH_GAIN_EXIT_SPAN)){
+            high_gain=0u;
+            used_high_gain=0u;
+            if(stats.low>2u&&stats.high<1021u){
+                dc_center=clamp_dc_center(stats.dc);
             }
-            if(samples[i]>high){
-                high=samples[i];
-            }
+            capture_audio(0u,0u,&stats);
+        }
+        uint8_t clipped=(stats.low<=2u||stats.high>=1021u);
+        if(!clipped){
+            dc_center=clamp_dc_center(stats.dc);
+        }
+        if(!used_high_gain&&!clipped&&(stats.high-stats.low)<HIGH_GAIN_ENTER_SPAN){
+            high_gain=1u;
         }
 
-        if(high-low<MIN_AMPLITUDE){
+        if(stats.high-stats.low<MIN_AMPLITUDE){
             uart_text("SILENT");
-        }else if(low<=2u||high>=1021u){
+        }else if(clipped){
             uart_text("CLIP");
         }else{
-            for(uint16_t i=0;i<SAMPLE_COUNT;i++){
-                quantized[i]=(uint8_t)(samples[i]>>2);
-            }
-            uint16_t hz=estimate_pitch(quantized);
+            uint16_t hz=estimate_pitch(samples);
             if(hz){
                 uart_number(hz);
                 uart_text(" Hz");
@@ -192,13 +278,13 @@ void main(void){
             }
         }
         uart_text("  ADC=");
-        uart_number(low);
+        uart_number(stats.low);
         uart_put('-');
-        uart_number(high);
+        uart_number(stats.high);
         uart_text("\r\n");
 #if PITCH_DEBUG_WAVEFORM
         if(!batchesUntilWave){
-            uart_wave();
+            uart_wave(used_high_gain,capture_base);
             batchesUntilWave=WAVE_INTERVAL;
         }
         batchesUntilWave--;
