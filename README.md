@@ -2,11 +2,11 @@
 
 **v2.0：整合版已實機測試。** 單顆 PIC18F4520 接收主機透過 HC-05 傳來的歌曲事件，一邊寫入 microSD，一邊以五個無源蜂鳴器播放。也可從 SD 曲庫選歌、播放或刪除。TFT 顯示模式、歌名、播放狀態與即時效果。先前的異常音已確認是蜂鳴器接線問題。
 
-直笛遊戲仍是規劃功能；`firmware/pitch_detection/` 是獨立音高辨識原型，尚未整合。`firmware/bluetooth_test/` 保留 HC-05／TM1637 獨立測試紀錄，正式版使用 TFT。
+**直笛遊戲已整合進同一份韌體**（模式選單 `GAME`）：吹奏時即時辨識音高、判分，TFT 顯示卡拉 OK 式預告音條，TM1637 顯示分數，詳見 [GAME_GUIDE.md](GAME_GUIDE.md)。`firmware/pitch_detection/` 是獨立音高辨識原型。`firmware/bluetooth_test/` 保留 HC-05／TM1637 獨立測試紀錄，正式版使用 TFT。
 
 ## 使用
 
-1. 將 `firmware/music_player/` 的 `music_player.c`、`sd_music_storage.h`、`tft_ui.h`、`bluetooth_stream.h` 放進同一個 MPLAB X PIC18F4520 專案；只編譯 `music_player.c` 這一支含 `main` 的 `.c`。
+1. 將整個 `firmware/music_player/` 放進同一個 MPLAB X PIC18F4520 專案（XC8 `-O2`），Source Files 加入 `music_player.c`、`game_core.c`、`pitch_engine.c`、`audio_capture.c`、`score_display.c` 這 5 支 `.c`，`.h` 放同目錄即可。不加巨集直接建置就是正式版；詳見[播放器說明](firmware/music_player/README.md)。
 2. 依 [PINS.md](PINS.md) 接線並燒錄，按 RB2 進入模式選單。
 3. 選 **SD CARD** 可選歌、播放與刪除。選 **BLUETOOTH** 後等待 `WAIT PC`，在主機端使用已配對 HC-05 的**傳出 COM 埠**：
 
