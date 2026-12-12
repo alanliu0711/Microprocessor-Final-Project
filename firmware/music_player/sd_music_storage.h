@@ -5,8 +5,6 @@
 
 // Raw-card test layout. Sector 0 catalog; song data begins at sector 1.
 // This deliberately does not implement FAT. Only use a disposable card.
-#define SONG_BYTES ((uint16_t)sizeof(test_song_stream))
-#define SONG_SECTORS ((uint16_t)((SONG_BYTES + 511U) / 512U))
 #define MAX_SONGS 12U
 #define ENTRY_SIZE 32U
 #define ENTRY_BASE 16U
@@ -14,7 +12,7 @@ static uint8_t sector_buffer[512];
 static uint8_t sd_high_capacity;
 static uint32_t sd_capacity_sectors;
 static uint32_t selected_start;
-static uint16_t selected_bytes;
+static uint32_t selected_bytes;
 static uint32_t loaded_song_sector = 0xFFFFFFFFUL;
 volatile uint8_t sd_music_status;
 
@@ -45,18 +43,23 @@ static uint32_t card_address(uint32_t sector) {
     return sd_high_capacity ? sector : (sector << 9);
 }
 static bool sd_read_block(uint32_t sector) {
-    LATCbits.LATC2 = 0;
-    if (sd_command(17, card_address(sector), 0x01) != 0) { sd_deselect(); return false; }
-    uint8_t token = 0xFF;
-    for (uint16_t i = 0; i < 10000; i++) {
-        token = spi_transfer(0xFF);
-        if (token != 0xFF) break;
+    for (uint8_t attempt=0; attempt<3; attempt++) {
+        sd_deselect();
+        LATCbits.LATC2 = 0;
+        if (sd_command(17, card_address(sector), 0x01) != 0) continue;
+        uint8_t token = 0xFF;
+        for (uint16_t i = 0; i < 10000; i++) {
+            token = spi_transfer(0xFF);
+            if (token != 0xFF) break;
+        }
+        if (token != 0xFE) continue;
+        for (uint16_t i = 0; i < 512; i++) sector_buffer[i] = spi_transfer(0xFF);
+        spi_transfer(0xFF); spi_transfer(0xFF);
+        sd_deselect();
+        return true;
     }
-    if (token != 0xFE) { sd_deselect(); return false; }
-    for (uint16_t i = 0; i < 512; i++) sector_buffer[i] = spi_transfer(0xFF);
-    spi_transfer(0xFF); spi_transfer(0xFF);
     sd_deselect();
-    return true;
+    return false;
 }
 static bool sd_write_block(uint32_t sector) {
     LATCbits.LATC2 = 0;
@@ -163,59 +166,6 @@ static bool valid_catalog(void) {
     }
     return true;
 }
-static bool find_or_append_stupid_song(void) {
-    if (!sd_read_block(0)) { sd_music_status=3; return false; }
-    if (previous_test_pattern()) blank_catalog();
-    if (!valid_catalog()) { sd_music_status=4; return false; }
-    uint8_t count = sector_buffer[5];
-    for (uint8_t i=0; i<count; i++) {
-        uint16_t off = ENTRY_BASE + (uint16_t)i*ENTRY_SIZE;
-        const char name[]="stupid-song";
-        bool match=true;
-        for (uint8_t j=0; j<sizeof(name); j++) if (sector_buffer[off+j]!=(uint8_t)name[j]) match=false;
-        if (match) {
-            selected_start=get32((uint16_t)(off+16));
-            if (get32((uint16_t)(off+20)) != SONG_BYTES) { sd_music_status=5; return false; }
-            selected_bytes=SONG_BYTES;
-            return true;
-        }
-    }
-    if (count>=MAX_SONGS) { sd_music_status=6; return false; }
-    uint32_t start=get32(8);
-    if (start > sd_capacity_sectors || SONG_SECTORS > sd_capacity_sectors - start) { sd_music_status=7; return false; }
-    // Commit data first, catalog last. A failed write never points at incomplete data.
-    for (uint16_t block=0; block<SONG_SECTORS; block++) {
-        for (uint16_t j=0; j<512; j++) {
-            uint32_t position=(uint32_t)block*512UL+j;
-            sector_buffer[j]=(position<SONG_BYTES)?test_song_stream[(uint16_t)position]:0xFF;
-        }
-        if (!sd_write_block(start+block)) { sd_music_status=8; return false; }
-    }
-    // Verify data before publishing its entry.
-    for (uint16_t block=0; block<SONG_SECTORS; block++) {
-        if (!sd_read_block(start+block)) { sd_music_status=9; return false; }
-        for (uint16_t j=0; j<512; j++) {
-            uint32_t position=(uint32_t)block*512UL+j;
-            if (position<SONG_BYTES && sector_buffer[j]!=test_song_stream[(uint16_t)position]) {
-                sd_music_status=10; return false;
-            }
-        }
-    }
-    if (!sd_read_block(0)) { sd_music_status=11; return false; }
-    if (previous_test_pattern()) blank_catalog();
-    if (!valid_catalog()) { sd_music_status=11; return false; }
-    uint16_t off=ENTRY_BASE + (uint16_t)count*ENTRY_SIZE;
-    for (uint8_t i=0;i<ENTRY_SIZE;i++) sector_buffer[off+i]=0;
-    const char name[]="stupid-song";
-    for (uint8_t i=0;i<sizeof(name);i++) sector_buffer[off+i]=(uint8_t)name[i];
-    put32((uint16_t)(off+16),start);
-    put32((uint16_t)(off+20),SONG_BYTES);
-    sector_buffer[5]=count+1;
-    put32(8,start+SONG_SECTORS);
-    if (!sd_write_block(0)) { sd_music_status=12; return false; }
-    selected_start=start; selected_bytes=SONG_BYTES;
-    return true;
-}
 static bool sd_catalog_count(uint8_t *count) {
     if (!sd_read_block(0) || !valid_catalog()) return false;
     *count = sector_buffer[5];
@@ -232,13 +182,43 @@ static bool sd_catalog_select(uint8_t index) {
     if (!sd_read_block(0) || !valid_catalog() || index >= sector_buffer[5]) return false;
     uint16_t off = ENTRY_BASE + (uint16_t)index * ENTRY_SIZE;
     uint32_t bytes=get32(off+20);
-    if (bytes == 0 || bytes > 65532UL || (bytes & 3U)) return false;
+    if (bytes == 0 || (bytes & 3U)) return false;
     selected_start=get32(off+16);
-    selected_bytes=(uint16_t)bytes;
+    selected_bytes=bytes;
     loaded_song_sector=0xFFFFFFFFUL;
     return true;
 }
-static bool read_song_event(uint16_t offset, uint8_t event[4]) {
+static bool sd_catalog_delete(uint8_t index) {
+    if (!sd_read_block(0) || !valid_catalog() || index>=sector_buffer[5]) return false;
+    uint8_t count=sector_buffer[5];
+    for (uint8_t i=index; i+1U<count; i++) {
+        uint16_t dst=ENTRY_BASE+(uint16_t)i*ENTRY_SIZE;
+        uint16_t src=dst+ENTRY_SIZE;
+        for (uint8_t j=0; j<ENTRY_SIZE; j++) sector_buffer[dst+j]=sector_buffer[src+j];
+    }
+    uint16_t last=ENTRY_BASE+(uint16_t)(count-1U)*ENTRY_SIZE;
+    for (uint8_t j=0; j<ENTRY_SIZE; j++) sector_buffer[last+j]=0;
+    sector_buffer[5]=count-1U;
+    uint32_t next=1;
+    if (count>1U) {
+        uint16_t off=ENTRY_BASE+(uint16_t)(count-2U)*ENTRY_SIZE;
+        uint32_t bytes=get32(off+20);
+        next=get32(off+16)+(bytes>>9)+((bytes&511UL)!=0);
+    }
+    put32(8,next);
+    uint16_t checksum=0xA5A5U;
+    for (uint16_t i=0; i<512U; i++)
+        checksum=(uint16_t)((checksum<<1)|(checksum>>15)) ^ sector_buffer[i];
+    if (!valid_catalog() || !sd_write_block(0) || !sd_read_block(0) ||
+        !valid_catalog() || sector_buffer[5]!=count-1U || get32(8)!=next) return false;
+    uint16_t readback=0xA5A5U;
+    for (uint16_t i=0; i<512U; i++)
+        readback=(uint16_t)((readback<<1)|(readback>>15)) ^ sector_buffer[i];
+    if (readback!=checksum) return false;
+    loaded_song_sector=0xFFFFFFFFUL;
+    return true;
+}
+static bool read_song_event(uint32_t offset, uint8_t event[4]) {
     uint32_t sector=selected_start+(offset>>9);
     if (sector!=loaded_song_sector) {
         if (!sd_read_block(sector)) { sd_music_status=13; return false; }

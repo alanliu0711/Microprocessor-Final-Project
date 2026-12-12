@@ -48,21 +48,32 @@ class PicMidiTranslator:
         events.append([0x4844, 0xFD, self.num_channels])
 
         pending_delay_sec = 0.0
+        seen_at_tick = set()
 
         for msg in mid:
             pending_delay_sec += msg.time
+            if msg.time > 0:
+                seen_at_tick.clear()
 
             # 過濾掉打擊樂器頻道 (Channel 10 / 索引 9)
             if hasattr(msg, 'channel') and msg.channel == 9:
                 continue
 
             if msg.type == 'note_on' and msg.velocity > 0:
+                key = ('on', msg.note)
+                if key in seen_at_tick:
+                    continue
+                seen_at_tick.add(key)
                 ch = self.allocate_channel(msg.note)
                 if ch is not None:
                     self._append_events_with_delay(events, pending_delay_sec, ch + 1, msg.note)
                     pending_delay_sec = 0.0
 
             elif msg.type == 'note_off' or (msg.type == 'note_on' and msg.velocity == 0):
+                key = ('off', msg.note)
+                if key in seen_at_tick:
+                    continue
+                seen_at_tick.add(key)
                 ch = self.release_channel(msg.note)
                 if ch is not None:
                     self._append_events_with_delay(events, pending_delay_sec, ch + 1, 0)
