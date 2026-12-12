@@ -119,8 +119,13 @@ static void Refresh_Channel_Volumes(void) {
         if (ch_full_period[i]) {
             uint8_t p = ch_period_floor[i];
             /* Preserve the existing duty effect on the melody. Background
-               stays near 5%, with a minimum of one 50 us tick. */
-            width = (i == leader) ? (p >> (1U + duty_mode)) : (p / 20U);
+               stays near 6.25%, with a minimum of one 50 us tick. */
+            width = p >> 4;
+            if (i == leader) {
+                width = p >> 1;
+                if (duty_mode) width >>= 1;
+                if (duty_mode == 2U) width >>= 1;
+            }
             if (!width) width = 1;
         }
         ch_next_high_ticks[i] = width;
@@ -792,7 +797,6 @@ static void play_selected_song(void) {
                     }
                 }
             }
-            Service_Channel_Volumes();
             Execute_Packet(ch_cmd, note_data);
         }
     All_Buzzers_Off();
