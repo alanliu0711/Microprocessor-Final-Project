@@ -27,6 +27,7 @@
 |---|---|
 |GAME_MEDIAN_UPPER|0。聲道按實際移調後音高排序，偶數取中間偏低；1 取偏高。休止聲道不參與。|
 |GAME_TRANSPOSE、PLAYER_LOW_NOTE_LIMIT|0 半音、57（A3）。移調後低於或等於門檻的音逐八度上移。影響實際伴奏與判分目標。|
+|GAME_RECORDER_LOW_NOTE、GAME_RECORDER_HIGH_NOTE|72（C5）、95（B6），高音直笛。判分目標逐八度移進這個範圍，音名不變，伴奏不受影響。原本中間聲部多在 C4～E5，高音直笛大多吹不到。中音直笛改 65（F4）、88（E6）。設 0、127 關閉。|
 |GAME_TEMPO_PERCENT|100。這是延遲倍率，200 半速、50 倍速，支援 40–200。|
 |GAME_MIN_TARGET_MS、GAME_ONSET_GRACE_MS|180、60 ms。短於前者不計分；後者讓玩家起音，必須小於前者。|
 |GAME_MIN_HITS、GAME_MAX_CREDIT_MS|3 個命中窗、80 ms。提高前者可減少偶然命中，降低後者可限制稀疏判定的權重。|

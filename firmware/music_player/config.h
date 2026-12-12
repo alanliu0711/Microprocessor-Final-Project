@@ -19,6 +19,16 @@
 #define GAME_MEDIAN_UPPER 0
 #endif
 #define GAME_TRANSPOSE 0
+/* Playable recorder range for targets only; the accompaniment is unchanged.
+   Each target moves by whole octaves into this range (same note name).
+   Soprano recorder: 72 (C5) .. 95 (B6). Alto: 65 (F4) .. 88 (E6).
+   0 and 127 disable the fold. */
+#ifndef GAME_RECORDER_LOW_NOTE
+#define GAME_RECORDER_LOW_NOTE 72U
+#endif
+#ifndef GAME_RECORDER_HIGH_NOTE
+#define GAME_RECORDER_HIGH_NOTE 95U
+#endif
 #ifndef GAME_TEMPO_PERCENT
 #define GAME_TEMPO_PERCENT 100U /* Delay multiplier; 200 = half speed. */
 #endif
@@ -59,6 +69,9 @@
 
 #if GAME_TEMPO_PERCENT < 40 || GAME_TEMPO_PERCENT > 200
 #error GAME_TEMPO_PERCENT must be 40..200
+#endif
+#if GAME_RECORDER_HIGH_NOTE > 127 || GAME_RECORDER_HIGH_NOTE < GAME_RECORDER_LOW_NOTE + 11
+#error Recorder range must span at least one octave
 #endif
 #if GAME_MEDIAN_UPPER != 0 && GAME_MEDIAN_UPPER != 1
 #error GAME_MEDIAN_UPPER must be zero or one

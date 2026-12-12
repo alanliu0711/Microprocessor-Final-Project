@@ -40,6 +40,14 @@ uint8_t game_middle_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose)
 #endif
 }
 
+/* Move a target by octaves into the playable recorder range. 0 stays a rest. */
+uint8_t game_recorder_note(uint8_t note) {
+    if (!note) return 0;
+    while (note < GAME_RECORDER_LOW_NOTE) note += 12U;
+    while (note > GAME_RECORDER_HIGH_NOTE) note -= 12U;
+    return note;
+}
+
 uint16_t game_note_hz(uint8_t note) {
     /* C4..B4 in milli-Hz, shifted by octaves before rounding. */
     static const uint32_t octave[12] = {

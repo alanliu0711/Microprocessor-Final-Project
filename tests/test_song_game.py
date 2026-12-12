@@ -13,6 +13,7 @@ spec.loader.exec_module(preview)
 lib = ctypes.CDLL(str(ROOT/'build/tests/gamecore.dll'))
 lib.bridge_middle.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.c_int]
 lib.bridge_hz.argtypes = [ctypes.c_uint]
+lib.bridge_recorder.argtypes = [ctypes.c_uint]
 lib.bridge_valid.argtypes = [ctypes.POINTER(ctypes.c_uint8)]
 lib.bridge_delay.argtypes = [ctypes.POINTER(ctypes.c_uint8)]
 lib.bridge_score.argtypes = [ctypes.c_uint, ctypes.c_uint, ctypes.c_uint]
@@ -53,6 +54,16 @@ class SongTests(unittest.TestCase):
                 self.assertGreaterEqual(lib.bridge_score(row['midi'],row['duration_ms'],row['hz']),8)
             print(f"{path.name}: {len(events)} events, {len(scored)} scoreable median segments")
 
+    def test_recorder_fold_matches_firmware(self):
+        low = preview.config_value('GAME_RECORDER_LOW_NOTE')
+        high = preview.config_value('GAME_RECORDER_HIGH_NOTE')
+        self.assertEqual(lib.bridge_recorder(0), 0)
+        for note in range(1, 128):
+            folded = lib.bridge_recorder(note)
+            self.assertEqual(folded, preview.recorder(note))
+            self.assertEqual(folded % 12, note % 12)
+            self.assertTrue(low <= folded <= high, note)
+
     def test_buzzer_tuned_across_midi_table(self):
         source = (ROOT/'firmware/music_player/music_player.c').read_text(encoding='utf8')
         table = re.search(r'midi_period_q8\[\] = \{([^}]+)\}', source).group(1)
@@ -72,7 +83,7 @@ class SongTests(unittest.TestCase):
         events=[[0x4844,253,5],[0,1,60],[0,2,64],[0,3,67],[1000,254,0]]
         rows=preview.segments(events)
         self.assertEqual(len(rows),1)
-        self.assertEqual(rows[0]['midi'],64)
+        self.assertEqual(rows[0]['midi'],preview.recorder(64))
         self.assertEqual(rows[0]['duration_ms'],1000)
 
 

@@ -44,6 +44,11 @@ int main(void) {
     CHECK(game_middle_note(notes,0)==(GAME_MEDIAN_UPPER?67:60));
     memset(notes,0,sizeof(notes)); CHECK(game_middle_note(notes,0)==0);
     notes[0]=48;notes[1]=64;notes[2]=67;CHECK(game_middle_note(notes,0)==64);
+    CHECK(game_recorder_note(0)==0);
+    for (i=1;i<128;++i) {
+        uint8_t r=game_recorder_note((uint8_t)i);
+        CHECK(r>=GAME_RECORDER_LOW_NOTE && r<=GAME_RECORDER_HIGH_NOTE && r%12==i%12);
+    }
     CHECK(game_effective_note(57,0)==69);
     CHECK(game_effective_note(0,12)==0);
     CHECK(game_effective_note(127,12)==107);

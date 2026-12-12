@@ -4,6 +4,7 @@
 EXPORT unsigned bridge_middle(const uint8_t *notes, int transpose) {
     return game_middle_note(notes,(int8_t)transpose);
 }
+EXPORT unsigned bridge_recorder(unsigned note) {return game_recorder_note((uint8_t)note);}
 EXPORT unsigned bridge_hz(unsigned note) {return game_note_hz((uint8_t)note);}
 EXPORT unsigned bridge_valid(const uint8_t *event) {return game_valid_event(event);}
 EXPORT unsigned bridge_delay(const uint8_t *event) {return game_event_delay(event);}

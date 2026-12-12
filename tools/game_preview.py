@@ -36,6 +36,18 @@ def middle(voices, transpose=0, upper=False):
     return notes[len(notes)//2 if upper else (len(notes)-1)//2] if notes else 0
 
 
+def recorder(note):
+    """Same octave fold as game_recorder_note() in the firmware."""
+    if not note:
+        return 0
+    low, high = config_value('GAME_RECORDER_LOW_NOTE'), config_value('GAME_RECORDER_HIGH_NOTE')
+    while note < low:
+        note += 12
+    while note > high:
+        note -= 12
+    return note
+
+
 def load_events(path):
     data = json.loads(Path(path).read_text(encoding='utf-8'))
     events = data['events']
@@ -64,7 +76,7 @@ def segments(events, *, transpose=0, upper=False, tempo=100):
     result = []
     for delay, command, note in events[1:]:
         duration = delay*tempo//100
-        target = middle(voices, transpose, upper)
+        target = recorder(middle(voices, transpose, upper))
         if duration:
             if result and result[-1]['midi'] == target:
                 result[-1]['end_ms'] += duration
@@ -99,7 +111,7 @@ def main():
     duration = rows[-1]['end_ms'] if rows else 0
     print(f'{args.json_file.name}: {duration/1000:.3f} s; {count} scorable target segments; '
           f'nominal maximum {min(9999,count*config_value("GAME_POINTS_PER_TARGET"))} points')
-    print('Targets are the middle active voice, after the configured octave shift/transpose.')
+    print('Targets are the middle active voice, after transpose, folded by octaves into the recorder range.')
     if args.csv:
         args.csv.parent.mkdir(parents=True, exist_ok=True)
         with args.csv.open('w', newline='', encoding='utf-8-sig') as f:

@@ -197,7 +197,8 @@ static void game_round(const char *name) {
             if(!game_read_next(&offset,event,&deadline)) {is_playing=false;break;}
         }
         if(!is_playing) break;
-        game_target(&game_debug,game_middle_note(base_notes,transpose_offset),now);
+        game_target(&game_debug,
+                    game_recorder_note(game_middle_note(base_notes,transpose_offset)),now);
         game_pitch_service();
         if(game_debug.score!=last_score) {
             last_score=game_debug.score;score_display_write(last_score);
