@@ -26,10 +26,7 @@
 
 | 韌體 | 電腦端指令 |
 | --- | --- |
-| `hc05_display_norst.c` | `.\test.ps1 -PortName COM14` |
-| `hc05_show.c` | `.\test_show.ps1 -PortName COM14` |
 
-雙向通訊版已用500毫秒指令間隔實測`PING`、`PINK`、`PING`，回覆依序為`PONG`、`ERR`、`PONG`。想先單測HC-05，可在PIC與轉換板斷開時，斷電短接HC-05的`TXD`與`RXD`。重新上電後使用`.\test.ps1 -PortName COM14 -Loopback`，預期收到原字串。
 
 顯示原型開機先顯示`88:88`，接著顯示`0000`。以下指令的回覆與實際畫面均已確認。
 

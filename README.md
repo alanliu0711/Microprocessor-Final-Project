@@ -2,11 +2,11 @@
 
 **v2.0 的播放器已實機測試；目前主分支另加入待完整上板驗證的直笛遊戲。** 單顆 PIC18F4520 接收主機透過 HC-05 傳來的歌曲事件，一邊寫入 microSD，一邊以五個無源蜂鳴器播放。也可從 SD 曲庫選歌、播放或刪除。TFT 顯示模式、歌名、播放狀態與即時效果。先前的異常音已確認是蜂鳴器接線問題。
 
-**直笛遊戲已整合進同一份韌體**（模式選單 `GAME`）：吹奏時即時辨識音高、判分，TFT 顯示卡拉 OK 式預告音條，TM1637 顯示分數，詳見 [GAME_GUIDE.md](GAME_GUIDE.md)。`firmware/pitch_detection/` 是獨立音高辨識原型。`firmware/bluetooth_test/` 保留 HC-05／TM1637 獨立測試紀錄，正式版同時使用 TFT 與遊戲分數用的 TM1637。
+**音高遊戲已整合進同一份韌體**（模式選單 `GAME`）：選 SD 曲目和高／低音域後，吹奏時即時辨識音高並判分。TFT 顯示預告音條、音準狀態和結算分數；七段顯示器已移除。詳見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。`firmware/pitch_detection/` 是獨立音高辨識原型；`firmware/bluetooth_test/` 保留舊硬體測試紀錄。
 
 ## 使用
 
-1. 將整個 `firmware/music_player/` 放進同一個 MPLAB X PIC18F4520 專案（XC8 4.00、`-O2`），Source Files 加入 `music_player.c`、`game_core.c`、`pitch_engine.c`、`audio_capture.c`、`score_display.c` 這 5 支 `.c`，`.h` 放同目錄即可。不加巨集直接建置就是正式版；詳見[播放器說明](firmware/music_player/README.md)。
+1. 將整個 `firmware/music_player/` 放進同一個 MPLAB X PIC18F4520 專案（XC8 3.00、`-O2`），Source Files 加入 `music_player.c`、`game_core.c`、`pitch_engine.c`、`audio_capture.c` 這 4 支 `.c`，`.h` 放同目錄即可。不加巨集直接建置就是目前的整合測試版；詳見[播放器說明](firmware/music_player/README.md)。
 2. 依 [PINS.md](PINS.md) 接線並燒錄，按 RB2 進入模式選單。
 3. 選 **SD CARD** 可選歌、播放與刪除。選 **BLUETOOTH** 後等待 `WAIT PC`，在主機端使用已配對 HC-05 的**傳出 COM 埠**：
 
@@ -26,7 +26,7 @@
 | 刪除確認 | — | — | 確認刪除 | 取消 |
 | 播放中 | 單擊升調／雙擊降調 | 單擊加速／雙擊減速 | 單擊顫音／雙擊切換占空比 | 短按暫停／繼續；長按約兩秒終止 |
 
-每首歌結束、終止或播放出錯後，效果恢復預設值。播放畫面顯示移調、速度、顫音、占空比和播放／暫停狀態。詳細操作、SD 格式、續傳和錯誤碼見 [播放器說明](firmware/music_player/README.md)。遊戲接線、操作和建置限制見 [遊戲說明](GAME_GUIDE.md)。
+每首歌結束、終止或播放出錯後，效果恢復預設值。播放畫面顯示移調、速度、顫音、占空比和播放／暫停狀態。詳細操作、SD 格式、續傳和錯誤碼見 [播放器說明](firmware/music_player/README.md)。遊戲接線、操作和建置限制見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。
 
 ## 資料流與限制
 

@@ -39,12 +39,12 @@ int main(void) {
     packet[2]=6;packet[3]=60;CHECK(!game_valid_event(packet));
     packet[2]=0xFD;CHECK(!game_valid_event(packet));
     packet[2]=0xFE;CHECK(game_valid_event(packet));
-    CHECK(game_middle_note(notes,0)==64);
+    CHECK(game_highest_note(notes,0)==67);
     notes[1]=0;
-    CHECK(game_middle_note(notes,0)==(GAME_MEDIAN_UPPER?67:60));
-    memset(notes,0,sizeof(notes)); CHECK(game_middle_note(notes,0)==0);
-    notes[0]=48;notes[1]=64;notes[2]=67;CHECK(game_middle_note(notes,0)==64);
-    CHECK(game_recorder_note(0)==0);
+    CHECK(game_highest_note(notes,0)==67);
+    memset(notes,0,sizeof(notes)); CHECK(game_highest_note(notes,0)==0);
+    notes[0]=48;notes[1]=64;notes[2]=67;CHECK(game_highest_note(notes,0)==67);
+    CHECK(game_fold_note(0,GAME_HIGH_LOW_NOTE)==0);
     {
         char name[GAME_NOTE_NAME_LEN+1U];
         game_note_name(72,name); CHECK(!strcmp(name,"C5 DO   "));
@@ -64,8 +64,10 @@ int main(void) {
         CHECK(game_grade(9999,2000)=='S');
     }
     for (i=1;i<128;++i) {
-        uint8_t r=game_recorder_note((uint8_t)i);
-        CHECK((unsigned)r>=GAME_RECORDER_LOW_NOTE && (unsigned)r<=GAME_RECORDER_HIGH_NOTE && (unsigned)(r%12)==i%12);
+        uint8_t r=game_fold_note((uint8_t)i,GAME_HIGH_LOW_NOTE);
+        CHECK((unsigned)r>=GAME_HIGH_LOW_NOTE && (unsigned)r<=GAME_HIGH_LOW_NOTE+GAME_RANGE_SPAN && (unsigned)(r%12)==i%12);
+        r=game_fold_note((uint8_t)i,GAME_LOW_LOW_NOTE);
+        CHECK((unsigned)r>=GAME_LOW_LOW_NOTE && (unsigned)r<=GAME_LOW_LOW_NOTE+GAME_RANGE_SPAN && (unsigned)(r%12)==i%12);
     }
     CHECK(game_effective_note(57,0)==69);
     CHECK(game_effective_note(0,12)==0);
@@ -76,10 +78,10 @@ int main(void) {
     CHECK(game_note_hz(81)==880);CHECK(game_note_hz(0)==0);
 
     CHECK(game_pitch_lane_half_steps(1)==0);
-    CHECK(game_pitch_lane_half_steps(440)==30);
-    CHECK(game_pitch_lane_half_steps(880)==54);
-    CHECK(game_pitch_lane_half_steps(4000)==90);
-    CHECK(game_pitch_lane_half_steps(452)==31);
+    CHECK(game_pitch_lane_half_steps(440)==2U*(69U-GAME_LANE_LOW_NOTE));
+    CHECK(game_pitch_lane_half_steps(880)==2U*(81U-GAME_LANE_LOW_NOTE));
+    CHECK(game_pitch_lane_half_steps(4000)==2U*(GAME_LANE_HIGH_NOTE-GAME_LANE_LOW_NOTE));
+    CHECK(game_pitch_lane_half_steps(452)==2U*(69U-GAME_LANE_LOW_NOTE)+1U);
     for (unsigned n=GAME_LANE_LOW_NOTE; n<=GAME_LANE_HIGH_NOTE; ++n) {
         CHECK(game_pitch_lane_half_steps(game_note_hz((uint8_t)n))==2U*(n-GAME_LANE_LOW_NOTE));
     }

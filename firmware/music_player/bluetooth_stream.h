@@ -45,14 +45,20 @@ static uint16_t bt_frame_crc=0xFFFF, bt_frame_wire_crc=0;
 #if !BT_SHARE_AUDIO_BUFFER
 static uint8_t bt_cache[BT_PREFETCH_BYTES];
 #endif
-static uint32_t bt_cached_start=0xFFFFFFFFUL;
-static uint32_t bt_session=0, bt_start_sector=0, bt_received=0, bt_committed=0;
-static uint32_t bt_total=0;
-static uint16_t bt_song_crc=0, bt_running_crc=0xFFFF, bt_sector_crc=0xFFFF;
-static uint16_t bt_block_fill=0;
-static uint8_t bt_entry_count=0;
-static char bt_name[16];
 static bool bt_active=false, bt_done=false, bt_failed=false, bluetooth_playback=false;
+/* Transfer metadata is only used while Bluetooth owns the shared workspace. */
+#define bt_cached_start mode_workspace.bt.cached_start
+#define bt_session mode_workspace.bt.session
+#define bt_start_sector mode_workspace.bt.start_sector
+#define bt_received mode_workspace.bt.received
+#define bt_committed mode_workspace.bt.committed
+#define bt_total mode_workspace.bt.total
+#define bt_song_crc mode_workspace.bt.song_crc
+#define bt_running_crc mode_workspace.bt.running_crc
+#define bt_sector_crc mode_workspace.bt.sector_crc
+#define bt_block_fill mode_workspace.bt.block_fill
+#define bt_entry_count mode_workspace.bt.entry_count
+#define bt_name mode_workspace.bt.name
 // 1: the requested event has not been committed; 2: SD read failed.
 static uint8_t bt_read_status=0;
 

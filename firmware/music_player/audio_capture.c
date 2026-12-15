@@ -12,6 +12,7 @@ volatile uint8_t audio_ready;
 uint16_t audio_low;
 uint16_t audio_high;
 static uint8_t audio_index;
+uint8_t audio_rate_shift;
 /* bit0: 1=high-gain 1x mode, 0=full-range 1/4x mode; bit1: software saturation flag. */
 static uint8_t audio_flags=1U;
 static uint16_t audio_base=384U;
@@ -60,8 +61,10 @@ uint8_t audio_finish(void){
     }
     if(audio_flags&1U){
         if((audio_flags&2U)||span>PITCH_HIGH_GAIN_EXIT){
+            uint8_t saturated=audio_flags&2U;
             audio_flags=0U;
-            return 1U;
+            /* A clean window stays usable when switching gain for the next capture. */
+            return saturated;
         }
     }else if(!clipped&&span<PITCH_HIGH_GAIN_ENTER){
         audio_flags=1U;
@@ -78,8 +81,9 @@ void audio_start(void){
     ADCON2=0x8A; ADCON0=0x01;
     /* T3CCP=01: CCP2 uses Timer3, CCP1 stays on Timer1. No pin output. */
     T3CON=0x88; TMR3H=0; TMR3L=0;
-    CCPR2H=(uint8_t)((_XTAL_FREQ/4UL/PITCH_SAMPLE_RATE)>>8);
-    CCPR2L=(uint8_t)(_XTAL_FREQ/4UL/PITCH_SAMPLE_RATE);
+    uint16_t period=(uint16_t)(_XTAL_FREQ/4UL/PITCH_SAMPLE_RATE) << audio_rate_shift;
+    CCPR2H=(uint8_t)(period>>8);
+    CCPR2L=(uint8_t)period;
     PIE2bits.CCP2IE=0; PIE2bits.TMR3IE=0; PIR2bits.CCP2IF=0;
     CCP2CON=0x0B; /* Compare special event: reset Timer3 and start ADC. */
     audio_low=1023U;

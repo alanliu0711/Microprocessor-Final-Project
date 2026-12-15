@@ -8,7 +8,6 @@
 | `send_song_bt.py` | 分包傳送、CRC16、偏移量確認與斷線後續傳 |
 | `play_sim.py` | 電腦端試聽事件流；需 `numpy`、`sounddevice` |
 | `game_preview.py` | 預覽遊戲目標音與得分片段，可輸出 CSV |
-| `build_game_sim.py`、`game_sim_template.html` | 產生電腦版 TFT 遊戲模擬頁面 |
 | `build_pic18.py`、`make_flash_song.py` | 建置 PIC 正式版／無 SD 短歌測試版 |
 | `pack_card.py` | 以現行 PMS1 格式建立本機 `.img` 曲庫映像；不會操作實體 SD 卡 |
 | `midi/` | 範例原始 MIDI |

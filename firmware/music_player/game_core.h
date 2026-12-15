@@ -11,10 +11,10 @@ typedef struct {
     int8_t feedback; /* -1 low, 0 match, 1 high, 2 no pitch, 3 rest/out of range */
 } GameState;
 uint8_t game_effective_note(uint8_t note, int8_t transpose);
-uint8_t game_middle_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose);
+uint8_t game_highest_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose);
 uint16_t game_note_hz(uint8_t note);
-uint8_t game_recorder_note(uint8_t note);
-#define GAME_LANE_LOW_NOTE 54U
+uint8_t game_fold_note(uint8_t note, uint8_t low_note);
+#define GAME_LANE_LOW_NOTE 36U
 #define GAME_LANE_HIGH_NOTE 99U
 uint8_t game_pitch_lane_half_steps(uint16_t hz);
 /* Nearest MIDI note on the lane scale (54..99); 0 for no pitch. */

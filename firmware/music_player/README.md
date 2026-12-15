@@ -1,14 +1,14 @@
 # PIC18F4520：TFT、SD、五聲道、藍牙歌曲傳輸與直笛遊戲
 
-將整個 `firmware/music_player/` 資料夾放進同一個 MPLAB X PIC18F4520 專案（XC8、最佳化 `-O2`）。**Source Files 要加入 5 支 `.c`**，其餘 `.h` 放同目錄即可：
+將整個 `firmware/music_player/` 資料夾放進同一個 MPLAB X PIC18F4520 專案（XC8 3.00、最佳化 `-O2`）。**Source Files 要加入 4 支 `.c`**，其餘 `.h` 放同目錄即可：
 
 | 檔案 | 用途 |
 | --- | --- |
 | `music_player.c` | 主程式（唯一的 `main` 與 config bits）、選單、按鈕與五聲道播放 |
+| `playback_engine.h` | 由主程式單次引入的五聲道音高更新、計時器中斷、播放按鈕與硬體初始化 |
 | `game_core.c` | 遊戲判分、目標音、音名與評級 |
 | `pitch_engine.c` | YIN 音高辨識 |
 | `audio_capture.c` | Timer3＋CCP2 以 16 kHz 觸發 AN0 取樣（高優先權中斷） |
-| `score_display.c` | TM1637 四位七段顯示分數 |
 | `sd_music_storage.h` | SD 卡驅動、曲目目錄與歌曲事件讀取 |
 | `tft_ui.h` | TFT 顯示與選單畫面 |
 | `bluetooth_stream.h` | 藍牙收歌、緩衝、續傳及存入 SD |
@@ -17,7 +17,7 @@
 
 只加 `music_player.c` 會出現找不到 `game_*`、`pitch_*` 等函式的連結錯誤。`pitch.c`、`hc05_show.c` 等獨立測試程式不要加進同一個專案。
 
-**不加任何巨集直接建置就是主電路正式版**：SD 曲庫、藍牙、遊戲。程式空間約 99%、RAM 約 95%，幾乎沒有剩餘空間。測試用的無 SD 版（`SONG_SOURCE_FLASH=1`，含 `MIC CHECK`）與虛擬螢幕版見 [GAME_GUIDE.md](../../GAME_GUIDE.md) 的「建置版本與程式空間」。
+**不加任何巨集直接建置就是主電路整合測試版**：SD 曲庫、藍牙、遊戲。已用 XC8 3.00 `-O2` 在本機編譯成功，程式空間 32,072／32,768 bytes、RAM 1,392／1,536 bytes。為符合容量限制，`GAME_PERSIST_BEST=0`：遊戲即時計分與結算保留，但最高分不寫入 EEPROM。麥克風檢查畫面預設也不包含於藍牙整合版。上板功能仍待測試。測試用的無 SD 版（`SONG_SOURCE_FLASH=1`，含 `MIC CHECK`）與虛擬螢幕版見 [遊戲說明](GAME_GUIDE.md)。
 
 不需要複製 `stupid_song_data.h` 或任何 `*_c_array.txt`；歌曲由 SD 卡讀取或經藍牙傳入。卡上原有曲目仍可在 SD 模式選取播放。請用 XC8 `-O2`；`-O0` 程式會超過 32 KB。
 
@@ -30,7 +30,7 @@
 | SD 選歌 | 上一首 | 下一首 | 短按播放；長按約兩秒進入刪除確認 | 返回模式 |
 | 播放中 | 單擊升調／雙擊降調 | 單擊加速／雙擊減速 | 單擊顫音／雙擊占空比 | 短按暫停／繼續；長按約兩秒停止 |
 
-模式有 `GAME`、`BLUETOOTH`、`SD CARD`（無 SD 測試版為 `GAME`、`SD CARD`、`MIC CHECK`）。`GAME` 選歌後進入直笛遊戲，操作、判分與畫面見 [GAME_GUIDE.md](../../GAME_GUIDE.md)。SD 選單顯示曲目序號與名稱，長名稱會水平滑動。SD 或藍牙歌曲播放完畢後返回模式選單。五聲道目前都使用相同占空比，按鈕可一起切換。
+模式有 `GAME`、`BLUETOOTH`、`SD CARD`（無 SD 測試版為 `GAME`、`MIC CHECK`）。`GAME` 選歌後進入直笛遊戲，操作、判分與畫面見 [遊戲說明](GAME_GUIDE.md)。SD 選單顯示曲目序號與名稱，長名稱會水平滑動。SD 或藍牙歌曲播放完畢後返回模式選單。五聲道目前都使用相同占空比，按鈕可一起切換。
 
 播放畫面顯示目前升降調（半音）、速度百分比、顫音開關、所有聲道共用的占空比，以及 `PLAYING`／`PAUSED`。按鈕改變設定時只重畫變更的那一列。
 
@@ -44,9 +44,9 @@
 - HC-05：模組 TXD 經電平轉換接 PIC RC7/RX（26）；PIC RC6/TX（25）經電平轉換接模組 RXD。沿用已實測的 HC-05 轉接板接法，UART 9600 baud、8N1。
 - RB0～RB2（33～35）是低電位按下的三顆功能鍵；RC0（15）是返回／暫停鍵。MCLR（1）以 10 kΩ 上拉至 5 V。
 
-- 遊戲：MAX4466 OUT=RA0（2），TM1637 CLK=RA1（3）、DIO=RA2（4）。
+- 遊戲：MAX4466 OUT=RA0（2）；RA1（3）、RA2（4）目前不使用。
 
-完整腳位與原型測試的衝突見 [PINS.md](../../PINS.md)。TM1637 獨立原型暫借 RD0／RD1；接這份韌體時改接 RA1／RA2。
+完整腳位見 [PINS.md](../../PINS.md)。七段顯示器已從整合韌體移除，無須接線。
 
 ## SD 曲庫格式
 

@@ -11,7 +11,7 @@
 typedef struct{
     uint32_t cumulative,sum;
     uint16_t left,center,best_left,best_center,best_right,hz;
-    uint8_t lag,index,best_lag,status;
+    uint8_t lag,index,best_lag,status,rate_shift;
 }PitchEngine;
 /* status: 0 working, 1 pitch, 2 silent, 3 clip, 4 no pitch. */
 void pitch_begin_range(PitchEngine *p,uint16_t low,uint16_t high);

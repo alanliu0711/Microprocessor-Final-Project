@@ -1,7 +1,7 @@
 #include "pitch_engine.h"
 
 void pitch_begin_range(PitchEngine *p,uint16_t low,uint16_t high){
-    p->hz=0; p->status=0;
+    p->hz=0; p->status=0; p->rate_shift=0;
     p->cumulative=p->sum=0; p->lag=1; p->index=0;
     p->left=p->center=256U;
     p->best_lag=0;
@@ -47,7 +47,7 @@ bool pitch_step(PitchEngine *p,const uint8_t *audio){
     normalized=mean?(sum*256UL+mean/2U)/mean:256U;
     right=normalized>65535UL?65535U:(uint16_t)normalized;
     left=p->left; center=p->center;
-    if(lag>PITCH_MIN_LAG){
+    if(lag>(PITCH_MIN_LAG >> p->rate_shift)){
         if(center<PITCH_YIN_THRESHOLD){
             if(center<p->best_center){
                 p->best_lag=(uint8_t)(lag-1U);
@@ -71,8 +71,8 @@ finish:
         int32_t curvature=(int32_t)left-2L*center+right;
         int32_t offset=curvature>0L?((int32_t)left-right)*128L/curvature:0L;
         uint16_t period=(uint16_t)((int32_t)p->best_lag*256L+offset);
-        uint16_t hz=(uint16_t)((PITCH_SAMPLE_RATE*256UL+period/2U)/period);
-        if(hz>=PITCH_MIN_HZ&&hz<=PITCH_MAX_HZ){
+        uint16_t hz=(uint16_t)(((PITCH_SAMPLE_RATE*256UL >> p->rate_shift)+period/2U)/period);
+        if(hz >= (PITCH_MIN_HZ >> p->rate_shift) && hz <= (PITCH_MAX_HZ >> p->rate_shift)){
             p->hz=hz; p->status=1; return true;
         }
     }

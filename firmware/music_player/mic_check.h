@@ -6,7 +6,7 @@
      big Hz, nearest note name and cents off, a level bar showing the ADC
      min..max span (0..255, centre tick at 128), MIN/MAX/MID/P-P numbers,
      and a status line that names the likely wiring problem.
-   TM1637 shows the Hz. RB2 or RC0 returns to the menu. */
+   RB2 or RC0 returns to the menu. */
 
 #define MIC_BAR_X 4U
 #define MIC_BAR_Y 104U
@@ -84,7 +84,6 @@ static void mic_show(uint16_t hz,uint16_t low,uint16_t high,uint8_t status,bool 
     else if(mid<360U||mid>664U){ msg="MID FAR FROM 512   "; color=YELLOW; }
     else{ msg="QUIET: BLOW NOW    "; color=WHITE; }
     tft_text(4,137,msg,color,BLACK,1);
-    game_score_write(hz);
 }
 
 static void mic_check(void){
@@ -121,7 +120,6 @@ static void mic_check(void){
         }
     }
     audio_stop();
-    game_score_write(0);
     menu_reset_buttons();
 }
 #endif

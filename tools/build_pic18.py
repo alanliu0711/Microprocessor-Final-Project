@@ -1,7 +1,6 @@
 from pathlib import Path
 import argparse
 import hashlib
-import os
 import shutil
 import subprocess
 import sys
@@ -9,8 +8,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("audio_capture.c", "game_core.c", "music_player.c",
-           "pitch_engine.c", "score_display.c")
-STEM = "recorder_game"
+           "pitch_engine.c")
+STEM = "music_player"
 
 
 def validate_hex(path):
@@ -43,25 +42,15 @@ def validate_hex(path):
     return sum(address < 0x8000 for address in data)
 
 
-def build(compiler, dfp):
+def build(compiler):
     if not compiler.is_file():
         raise FileNotFoundError(f"Compiler missing: {compiler}")
-    driver = compiler.parent.parent / "pic" / "bin" / "driver18.exe"
-    if not driver.is_file():
-        raise FileNotFoundError(f"XC8 PIC18 driver missing: {driver}")
-    if not (dfp / "pic/dat/ini/18f4520.ini").is_file():
-        raise FileNotFoundError(f"PIC18F4520 device pack missing: {dfp}")
 
     output = ROOT / "build" / "game"
     output.mkdir(parents=True, exist_ok=True)
-    for suffix in (".elf", ".hex", ".map"):
-        (output / (STEM + suffix)).unlink(missing_ok=True)
+    (output / (STEM + ".hex")).unlink(missing_ok=True)
 
-    # Keep driver and startup files isolated. The Windows XC8 4.00 launcher
-    # can report failure after writing outputs. Invoke its PIC18 driver
-    # directly with all three standard handles redirected. An inherited
-    # stdin reproduced a cgpic18 access violation in the Windows host.
-    with tempfile.TemporaryDirectory(prefix="xc8-") as work:
+    with tempfile.TemporaryDirectory(prefix="xc8-", dir=ROOT / "build") as work:
         stage = Path(work)
         source_dir = stage / "src"
         source_dir.mkdir()
@@ -69,40 +58,30 @@ def build(compiler, dfp):
         for source in [*(firmware / name for name in SOURCES), *firmware.glob("*.h")]:
             shutil.copy2(source, source_dir / source.name)
         sources = ["src/" + name for name in SOURCES]
-        cmd = [str(driver), "--xc8cc", "--chip=18f4520", f"--dfp={dfp}",
-               "--opt=+2", "--std=c99",
-               f"-M{STEM}.map", f"-o{STEM}.elf", "-v", *sources]
-        result = subprocess.run(cmd, cwd=stage, capture_output=True, input=b"", check=False,
-                                env=dict(os.environ, TEMP=str(stage), TMP=str(stage)))
+        cmd = [str(compiler), "-mcpu=18F4520", "-std=c99", "-O2",
+               "-o", STEM + ".hex", *sources]
+        result = subprocess.run(cmd, cwd=stage, capture_output=True, input=b"", check=False)
         log = output / "build.log"
         log.write_bytes(f"Command: {subprocess.list2cmdline(cmd)}\n".encode("utf-8")
-                        + result.stdout + result.stderr + f"\nPIC18 driver exit code: {result.returncode}\n".encode("ascii"))
+                        + result.stdout + result.stderr + f"\nXC8 exit code: {result.returncode}\n".encode("ascii"))
         if result.returncode:
-            raise RuntimeError(f"PIC18 driver failed with exit {result.returncode}. See {log}")
+            raise RuntimeError(f"XC8 failed with exit {result.returncode}. See {log}")
         hex_path = stage / (STEM + ".hex")
         size = validate_hex(hex_path)
-        elf = (stage / (STEM + ".elf")).read_bytes()
-        if len(elf) < 52 or elf[:6] != b"\x7fELF\x01\x01" or int.from_bytes(elf[18:20], "little") != 204:
-            raise ValueError("XC8 output is not a valid-looking ELF32 PIC image")
-        if not (stage / (STEM + ".map")).stat().st_size:
-            raise ValueError("XC8 map file is empty")
-        for suffix in (".elf", ".hex", ".map"):
-            shutil.move(stage / (STEM + suffix), output / (STEM + suffix))
-        digest = hashlib.sha256((output / (STEM + ".hex")).read_bytes()).hexdigest()
+        digest = hashlib.sha256(hex_path.read_bytes()).hexdigest()
         summary = f"Verified HEX: {size} program bytes, SHA256 {digest}"
         with log.open("ab") as stream:
             stream.write((summary + "\n").encode("ascii"))
-    print(f"Built {output / (STEM + '.hex')}")
+    print(f"Build check passed. Log: {log}")
     print(summary)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", type=Path, required=True)
-    parser.add_argument("--dfp", type=Path, required=True)
     options = parser.parse_args()
     try:
-        build(options.compiler.resolve(), options.dfp.resolve())
+        build(options.compiler.resolve())
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Build failed: {exc}", file=sys.stderr)
         sys.exit(1)

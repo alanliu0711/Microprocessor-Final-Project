@@ -23,28 +23,20 @@ uint8_t game_effective_note(uint8_t note, int8_t transpose) {
     return (uint8_t)n;
 }
 
-uint8_t game_middle_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose) {
-    uint8_t sorted[PLAYER_CHANNELS], count = 0, i, j, n;
-    for (i = 0; i < PLAYER_CHANNELS; ++i) {
-        n = game_effective_note(notes[i], transpose);
-        if (!n) continue;
-        j = count;
-        while (j && sorted[j-1] > n) { sorted[j] = sorted[j-1]; --j; }
-        sorted[j] = n; ++count;
+uint8_t game_highest_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose) {
+    uint8_t highest = 0;
+    for (uint8_t i = 0; i < PLAYER_CHANNELS; ++i) {
+        uint8_t note = game_effective_note(notes[i], transpose);
+        if (note > highest) highest = note;
     }
-    if (!count) return 0;
-#if GAME_MEDIAN_UPPER
-    return sorted[count / 2U];
-#else
-    return sorted[(count - 1U) / 2U];
-#endif
+    return highest;
 }
 
-/* Move a target by octaves into the playable recorder range. 0 stays a rest. */
-uint8_t game_recorder_note(uint8_t note) {
+/* Move a target by octaves into the selected two-octave range. */
+uint8_t game_fold_note(uint8_t note, uint8_t low_note) {
     if (!note) return 0;
-    while (note < GAME_RECORDER_LOW_NOTE) note += 12U;
-    while (note > GAME_RECORDER_HIGH_NOTE) note -= 12U;
+    while (note < low_note) note += 12U;
+    while (note > low_note + GAME_RANGE_SPAN) note -= 12U;
     return note;
 }
 
@@ -147,7 +139,7 @@ void game_target(GameState *g, uint8_t note, uint32_t now) {
     close_target(g, now);
     g->target_note = note;
     hz = game_note_hz(note);
-    g->target_hz = (hz >= PITCH_MIN_HZ && hz <= PITCH_MAX_HZ) ? hz : 0;
+    g->target_hz = (hz >= (PITCH_MIN_HZ >> 2) && hz <= PITCH_MAX_HZ) ? hz : 0;
     g->started_ms = g->last_sample_ms = now;
     g->credit_ms = 0; g->hits = 0; g->heard_hz = 0;
     ++g->generation;

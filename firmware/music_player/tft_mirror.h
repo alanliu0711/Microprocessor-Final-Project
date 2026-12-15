@@ -8,7 +8,6 @@
    PIC -> PC packets, each starts with 0xA5:
      'R' x y w h colorH colorL                  fill rectangle
      'C' x y char fgH fgL bgH bgL scale           one 6x8 character cell
-     'S' scoreH scoreL                            TM1637 value
      'W' 16 bytes: target_hz heard_hz score targets frames max_analysis_ms
          max_late_ms (16-bit each), pitch status, feedback
    PC -> PIC bytes:
@@ -55,10 +54,6 @@ static void mirror_char(uint8_t x, uint8_t y, char c, uint16_t fg, uint16_t bg, 
     mirror_byte((uint8_t)(fg >> 8)); mirror_byte((uint8_t)fg);
     mirror_byte((uint8_t)(bg >> 8)); mirror_byte((uint8_t)bg);
     mirror_byte(scale);
-}
-static void mirror_score(uint16_t value) {
-    mirror_byte(MIRROR_SYNC); mirror_byte('S');
-    mirror_byte((uint8_t)(value >> 8)); mirror_byte((uint8_t)value);
 }
 static void mirror_word(uint16_t v) { mirror_byte((uint8_t)(v >> 8)); mirror_byte((uint8_t)v); }
 #else
