@@ -16,24 +16,26 @@
 
 本機 `memoryfile.xml` 現有紀錄：程式 31,788／32,768 bytes，RAM 1,392／1,536 bytes。這是既有建置產物的紀錄，修改來源後須重新 Clean and Build 才能確認新結果。
 
-## 專案結構
+## GitHub 儲存庫結構
 
 ```text
-final_project.X/
-├─ src/
-│  ├─ music_player.c         唯一 main、組態位元、主選單與播放器
-│  ├─ game_core.c            目標音與計分
-│  ├─ pitch_engine.c         YIN 音高辨識
-│  ├─ audio_capture.c        ADC 收音
-│  ├─ config.h               功能開關與參數
-│  └─ *.h                    SD、藍牙、TFT、播放與遊戲模組
-├─ nbproject/                MPLAB X 專案與建置組態
-├─ Makefile                  IDE 建置入口
-├─ build/                    編譯中間檔
-└─ dist/default/production/  HEX 與容量報告
+Microprocessor-Final-Project/
+├─ firmware/
+│  └─ music_player/          PIC18F4520 韌體、標頭與模組說明
+├─ tools/
+│  ├─ midi/                  MIDI 範例
+│  ├─ output/                已轉譯的 JSON 歌曲
+│  ├─ translate.py           MIDI 轉譯
+│  ├─ send_song_bt.py        藍牙傳歌
+│  ├─ play_sim.py            電腦端試聽
+│  └─ build_pic18.py         韌體建置檢查
+├─ README.md                 專案介紹與遊戲流程圖
+├─ 使用手冊.md               接線、燒錄與操作
+├─ PINS.md                   PIC 腳位與周邊接線表
+└─ 2026微算機期末專題規則.pdf  課程專題規則
 ```
 
-主機端工具保留在 [GitHub 專題儲存庫](https://github.com/alanliu0711/Microprocessor-Final-Project) 的 `tools/`。主機工具位於本儲存庫的 [tools/](tools/)。這份 MPLAB 專案從 `src/` 編譯；請先確認正在修改的是哪一份來源。
+本機透過 MPLAB X 開啟的 `final_project.X` 有自己的目錄。若依本機配置將韌體放入 `src/`，MPLAB X 建置會使用該處的來源，並將 HEX 產生在 `dist/default/production/`。
 
 ## 建置與燒錄摘要
 
