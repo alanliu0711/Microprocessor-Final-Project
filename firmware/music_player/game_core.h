@@ -5,7 +5,7 @@
 #include "config.h"
 typedef struct {
     uint32_t started_ms, last_sample_ms, credit_ms;
-    uint16_t score, targets, passed, hits;
+    uint16_t score, targets, passed;
     uint16_t target_hz, heard_hz, generation;
     uint8_t target_note;
     int8_t feedback; /* -1 low, 0 match, 1 high, 2 no pitch, 3 rest/out of range */
@@ -25,6 +25,7 @@ void game_note_name(uint8_t note, char out[GAME_NOTE_NAME_LEN + 1U]);
 /* Result grade from score against the scored maximum: S A B C D, '-' if none. */
 char game_grade(uint16_t score, uint16_t targets);
 void game_reset(GameState *g);
+uint8_t game_note_points(const GameState *g, uint32_t now);
 void game_target(GameState *g, uint8_t note, uint32_t now);
 void game_observe(GameState *g, uint16_t hz, uint32_t captured_ms, uint16_t generation);
 void game_finish(GameState *g, uint32_t now);

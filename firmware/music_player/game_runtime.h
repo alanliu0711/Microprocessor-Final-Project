@@ -143,6 +143,7 @@ static uint8_t la_notes[PLAYER_CHANNELS], la_last;
 static bool la_done;
 static uint8_t heard_y, heard_lit;
 static const char *shown_game_status;
+static uint8_t shown_note_points;
 
 static uint8_t kara_note_y(uint8_t note) {
     return (uint8_t)(KARA_BASE_Y - KARA_SEMI_PX * (note - game_low_note));
@@ -263,6 +264,7 @@ static void game_screen(const char *name) {
     }
     heard_y=KARA_HIDDEN; heard_lit=0;
     shown_game_status=0;
+    shown_note_points=UINT8_MAX;
 }
 
 static void game_screen_field(uint8_t field,uint32_t now) {
@@ -271,7 +273,8 @@ static void game_screen_field(uint8_t field,uint32_t now) {
         kara_heard();
     } else {
         const char *state;
-        if(current_state==STATE_PAUSED || now<GAME_LEAD_IN_MS || !game_debug.target_hz)
+        bool has_target=current_state!=STATE_PAUSED && now>=GAME_LEAD_IN_MS && game_debug.target_hz;
+        if(!has_target)
             state="          ";
         else if(clipped_frames>=2U) state="CLIP      ";
         else if(completed_pitch_status==2U) state="SILENT    ";
@@ -283,6 +286,17 @@ static void game_screen_field(uint8_t field,uint32_t now) {
         if (state!=shown_game_status) {
             shown_game_status=state;
             tft_text(2,134,state,YELLOW,BLACK,1);
+        }
+        uint8_t points=has_target ? game_note_points(&game_debug,now) : UINT8_MAX;
+        if (points!=shown_note_points) {
+            char score[]="0/10 ";
+            shown_note_points=points;
+            if (!has_target) tft_text(62,134,"     ",YELLOW,BLACK,1);
+            else if (points==10U) tft_text(62,134,"10/10",YELLOW,BLACK,1);
+            else {
+                score[0]=(char)('0'+points);
+                tft_text(62,134,score,YELLOW,BLACK,1);
+            }
         }
     }
 }

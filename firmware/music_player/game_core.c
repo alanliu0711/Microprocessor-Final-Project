@@ -100,10 +100,10 @@ char game_grade(uint16_t score, uint16_t targets) {
     if (!maximum) return '-';
     if (maximum > GAME_MAX_SCORE) maximum = GAME_MAX_SCORE;
     percent = (uint32_t)score * 100UL / maximum;
-    if (percent >= 90U) return 'S';
-    if (percent >= 75U) return 'A';
-    if (percent >= 60U) return 'B';
-    if (percent >= 40U) return 'C';
+    if (percent >= 80U) return 'S';
+    if (percent >= 60U) return 'A';
+    if (percent >= 40U) return 'B';
+    if (percent >= 20U) return 'C';
     return 'D';
 }
 
@@ -112,22 +112,34 @@ void game_reset(GameState *g) {
     g->feedback = 3;
 }
 
-static void close_target(GameState *g, uint32_t now) {
+uint8_t game_note_points(const GameState *g, uint32_t now) {
     uint32_t duration = now - g->started_ms, eligible, credit;
-    uint16_t points;
-    if (!g->target_hz || duration < GAME_MIN_TARGET_MS) return;
-    if (g->targets < 65535U) ++g->targets;
+    if (!g->target_hz || duration < GAME_MIN_TARGET_MS || !g->credit_ms) return 0;
     eligible = duration - GAME_ONSET_GRACE_MS;
-    if (g->hits < GAME_MIN_HITS) return;
     credit = g->credit_ms;
     if (g->feedback == 0 && now >= g->last_sample_ms) {
         const uint32_t half_window = PITCH_SAMPLE_COUNT * 500UL / PITCH_SAMPLE_RATE;
         uint32_t tail = now - g->last_sample_ms;
         credit += tail < half_window ? tail : half_window;
     }
-    if (credit > eligible) credit = eligible;
-    /* Round to the nearest point so a sub-frame tail does not always cost a point. */
-    points = (uint16_t)((credit * GAME_POINTS_PER_TARGET + eligible / 2UL) / eligible);
+    /* A point requires that fraction of the 80% full-credit threshold.
+       Split the calculation so long segments cannot overflow the product. */
+    const uint16_t divisor = 5U * GAME_POINTS_PER_TARGET;
+    const uint32_t whole = eligible / divisor;
+    const uint16_t remainder = (uint16_t)(eligible % divisor);
+    for (uint8_t points = GAME_POINTS_PER_TARGET; points > 0; --points) {
+        uint16_t numerator = 4U * points;
+        uint32_t required = whole * numerator +
+            ((uint32_t)remainder * numerator + divisor - 1U) / divisor;
+        if (credit >= required) return points;
+    }
+    return 0;
+}
+
+static void close_target(GameState *g, uint32_t now) {
+    if (!g->target_hz || now - g->started_ms < GAME_MIN_TARGET_MS) return;
+    if (g->targets < 65535U) ++g->targets;
+    uint8_t points = game_note_points(g, now);
     if (points && g->passed < 65535U) ++g->passed;
     if ((uint32_t)g->score + points > GAME_MAX_SCORE) g->score = GAME_MAX_SCORE;
     else g->score += points;
@@ -141,7 +153,7 @@ void game_target(GameState *g, uint8_t note, uint32_t now) {
     hz = game_note_hz(note);
     g->target_hz = (hz >= (PITCH_MIN_HZ >> 2) && hz <= PITCH_MAX_HZ) ? hz : 0;
     g->started_ms = g->last_sample_ms = now;
-    g->credit_ms = 0; g->hits = 0; g->heard_hz = 0;
+    g->credit_ms = 0; g->heard_hz = 0;
     ++g->generation;
     g->feedback = g->target_hz ? 2 : 3;
 }
@@ -162,7 +174,6 @@ void game_observe(GameState *g, uint16_t hz, uint32_t captured_ms, uint16_t gene
     if (delta > age - GAME_ONSET_GRACE_MS) delta = age - GAME_ONSET_GRACE_MS;
     if (delta > GAME_MAX_CREDIT_MS) delta = GAME_MAX_CREDIT_MS;
     g->credit_ms += delta;
-    if (g->hits < 65535U) ++g->hits;
 }
 
 void game_finish(GameState *g, uint32_t now) {

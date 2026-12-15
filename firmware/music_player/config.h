@@ -56,12 +56,11 @@
 #define GAME_TEMPO_PERCENT 100U /* Delay multiplier; 200 = half speed. */
 #endif
 #define GAME_MIN_TARGET_MS 180U
-#define GAME_ONSET_GRACE_MS 60U
-#define GAME_MIN_HITS 3U
+#define GAME_ONSET_GRACE_MS 120U
 #define GAME_POINTS_PER_TARGET 10U
 #define GAME_MAX_SCORE 9999U
-/* Ratio tolerance: 29 per thousand is approximately 50 cents. */
-#define GAME_TOLERANCE_PERMILLE 29U
+/* Frequency ratio 1.044 is approximately 75 cents in either direction. */
+#define GAME_TOLERANCE_PERMILLE 44U
 #define GAME_MAX_CREDIT_MS 80U /* A stale detection cannot earn unlimited credit. */
 #define GAME_UI_INTERVAL_MS 60U /* Status is redrawn only when it changes. */
 #define GAME_TARGET_UI_MS 80U /* Target has priority over slower telemetry. */
@@ -99,13 +98,13 @@
 #if GAME_ONSET_GRACE_MS >= GAME_MIN_TARGET_MS
 #error Onset grace must be shorter than minimum target
 #endif
-#if GAME_TOLERANCE_PERMILLE > 200 || GAME_MIN_HITS < 1
+#if GAME_TOLERANCE_PERMILLE > 200
 #error Invalid scoring settings
 #endif
 #if GAME_STOP_HOLD_MS < 100 || GAME_STOP_HOLD_MS > 5000
 #error Stop hold must be 100..5000 ms
 #endif
-#if GAME_POINTS_PER_TARGET > 100 || GAME_MAX_SCORE > 9999
+#if GAME_POINTS_PER_TARGET < 1 || GAME_POINTS_PER_TARGET > 100 || GAME_MAX_SCORE > 9999
 #error Invalid score range
 #endif
 #endif

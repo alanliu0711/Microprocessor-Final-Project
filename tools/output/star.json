@@ -1,7 +1,7 @@
 {
   "source_file": "star.mid",
   "num_channels": 5,
-  "total_events": 2756,
+  "total_events": 2754,
   "format": "4-Byte: [Delay_H/0x48, Delay_L/0x44, Channel/0xFD/0xFE, Note/Channels]",
   "events": [
     [
@@ -6185,11 +6185,6 @@
       45
     ],
     [
-      0,
-      2,
-      69
-    ],
-    [
       333,
       1,
       0
@@ -12098,11 +12093,6 @@
       0,
       1,
       45
-    ],
-    [
-      0,
-      2,
-      69
     ],
     [
       333,
