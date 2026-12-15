@@ -7,7 +7,7 @@
 | `translate.py` | MIDI → 1～5 聲道 JSON；合併同一時間、同一音高的重複開音／關音事件 |
 | `send_song_bt.py` | 分包傳送、CRC16、偏移量確認與斷線後續傳 |
 | `play_sim.py` | 在電腦試聽轉譯後的歌曲，需要 `numpy` 和 `sounddevice` |
-| `build_pic18.py`、`make_flash_song.py` | 建置 PIC 正式版／無 SD 短歌測試版 |
+| `build_pic18.py` | 用 XC8 驗證整合版編譯與程式容量 |
 | `midi/` | 範例原始 MIDI |
 | `output/` | 已轉譯的範例 JSON；重新轉譯會覆蓋同名 JSON |
 

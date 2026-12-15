@@ -2,7 +2,7 @@
 
 **v2.0 的播放器已實機測試；目前主分支另加入待完整上板驗證的直笛遊戲。** 單顆 PIC18F4520 接收主機透過 HC-05 傳來的歌曲事件，一邊寫入 microSD，一邊以五個無源蜂鳴器播放。也可從 SD 曲庫選歌、播放或刪除。TFT 顯示模式、歌名、播放狀態與即時效果。先前的異常音已確認是蜂鳴器接線問題。
 
-**音高遊戲已整合進同一份韌體**（模式選單 `GAME`）：選 SD 曲目和高／低音域後，吹奏時即時辨識音高並判分。TFT 顯示預告音條、音準狀態和結算分數；七段顯示器已移除。詳見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。`firmware/pitch_detection/` 是獨立音高辨識原型；`firmware/bluetooth_test/` 保留舊硬體測試紀錄。
+**音高遊戲已整合進同一份韌體**（模式選單 `GAME`）：選 SD 曲目和高／低音域後，吹奏時即時辨識音高並判分。TFT 顯示預告音條、音準狀態和結算分數；七段顯示器已移除。詳見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。藍牙傳輸與音高辨識都位於 `firmware/music_player/`。
 
 ## 使用
 
@@ -40,6 +40,4 @@ SD 使用專用的 `PMS1` **原始區塊格式，並非 FAT**；電腦不能當�
 | --- | --- |
 | [`firmware/music_player/`](firmware/music_player/) | 正式播放器韌體與詳細說明 |
 | [`tools/`](tools/) | MIDI 轉譯、藍牙傳歌、桌面試聽與範例歌曲 |
-| [`firmware/pitch_detection/`](firmware/pitch_detection/) | 獨立的音高辨識實驗；遊戲使用 `music_player/` 內的整合模組 |
-| [`firmware/bluetooth_test/`](firmware/bluetooth_test/) | HC-05／TM1637 獨立硬體測試紀錄 |
 | [PINS.md](PINS.md) | 正式版腳位與 SPI 共用接線 |

@@ -15,7 +15,7 @@
 | `game_runtime.h` | 遊戲畫面（卡拉 OK 預告音條）、計時與結算 |
 | `config.h` | 可調參數與建置選項 |
 
-只加 `music_player.c` 會出現找不到 `game_*`、`pitch_*` 等函式的連結錯誤。`pitch.c`、`hc05_show.c` 等獨立測試程式不要加進同一個專案。
+只加 `music_player.c` 會出現找不到 `game_*`、`pitch_*` 等函式的連結錯誤。
 
 **不加任何巨集直接建置就是主電路整合測試版**：SD 曲庫、藍牙、遊戲。已用 XC8 3.00 `-O2` 在本機編譯成功，程式空間 32,072／32,768 bytes、RAM 1,392／1,536 bytes。為符合容量限制，`GAME_PERSIST_BEST=0`：遊戲即時計分與結算保留，但最高分不寫入 EEPROM。麥克風檢查畫面預設也不包含於藍牙整合版。上板功能仍待測試。測試用的無 SD 版（`SONG_SOURCE_FLASH=1`，含 `MIC CHECK`）與虛擬螢幕版見 [遊戲說明](GAME_GUIDE.md)。
 

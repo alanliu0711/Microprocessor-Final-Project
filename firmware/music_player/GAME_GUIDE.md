@@ -1,6 +1,6 @@
 # 直笛遊戲：整合版說明
 
-遊戲已接到 `firmware/music_player/music_player.c` 的 `GAME` 模式，與 SD 選歌、藍牙收歌使用同一份韌體。**程式整合與電腦端核心測試已完成；遊戲與藍牙同時存在的正式版仍需在 PIC 實機驗證。** 音高辨識原型 `firmware/pitch_detection/` 是獨立測試，不能直接當正式版一起編譯。
+遊戲已接到 `firmware/music_player/music_player.c` 的 `GAME` 模式，與 SD 選歌、藍牙收歌使用同一份韌體。**程式整合與電腦端核心測試已完成；遊戲與藍牙同時存在的正式版仍需在 PIC 實機驗證。**
 
 ## 正式版建置與接線
 
@@ -19,7 +19,7 @@
 
 ## 測試工具與其他建置
 
-- `SONG_SOURCE_FLASH=1`：無 SD 測試建置，使用 `flash_song_data.h` 的短歌片段；以 `python tools/make_flash_song.py tools/output/love-story.json` 重產。此建置不包含藍牙。
+- `SONG_SOURCE_FLASH=1`：無 SD 測試建置，使用 `flash_song_data.h` 的短歌片段。此建置不包含藍牙。
 - `TFT_UART_MIRROR=1`：經 UART 輸出畫面指令供除錯，佔用 EUSART，因此不與藍牙同時啟用。
 - `MIC_CHECK_ENABLE`：預設只在沒有藍牙的建置開啟麥克風檢查畫面。`BLUETOOTH_ENABLE` 等開關見 `config.h`。
 

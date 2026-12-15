@@ -10,7 +10,7 @@
 #if PLAYER_CHANNELS != 5 || PLAYER_LOW_NOTE_LIMIT < 39
 #error The unrolled five-voice 8-bit waveform engine requires five channels and a low-note limit >=39
 #endif
-/* 1: play the song in flash_song_data.h (tools/make_flash_song.py) instead of
+/* 1: play the song in flash_song_data.h instead of
    the SD card, for testing the game on a PIC without a card. */
 #ifndef SONG_SOURCE_FLASH
 #define SONG_SOURCE_FLASH 0
