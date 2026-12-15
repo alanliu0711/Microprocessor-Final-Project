@@ -19,7 +19,6 @@
 
 ## 測試工具與其他建置
 
-- `python tools/game_preview.py tools/output/star.json --csv build/targets.csv`：列出目標音與可計分區段。
 - `SONG_SOURCE_FLASH=1`：無 SD 測試建置，使用 `flash_song_data.h` 的短歌片段；以 `python tools/make_flash_song.py tools/output/love-story.json` 重產。此建置不包含藍牙。
 - `TFT_UART_MIRROR=1`：經 UART 輸出畫面指令供除錯，佔用 EUSART，因此不與藍牙同時啟用。
 - `MIC_CHECK_ENABLE`：預設只在沒有藍牙的建置開啟麥克風檢查畫面。`BLUETOOTH_ENABLE` 等開關見 `config.h`。
