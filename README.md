@@ -1,43 +1,132 @@
-# PIC18F4520 藍牙／SD 五聲道音樂播放器
+# PIC18F4520 藍牙／SD 五聲道播放器與直笛遊戲
 
-**v2.0 的播放器已實機測試；目前主分支另加入待完整上板驗證的直笛遊戲。** 單顆 PIC18F4520 接收主機透過 HC-05 傳來的歌曲事件，一邊寫入 microSD，一邊以五個無源蜂鳴器播放。也可從 SD 曲庫選歌、播放或刪除。TFT 顯示模式、歌名、播放狀態與即時效果。先前的異常音已確認是蜂鳴器接線問題。
+本專案以單顆 PIC18F4520 驅動五個無源蜂鳴器，整合 TFT 操作介面、microSD 曲庫、HC-05 藍牙傳歌，以及 MAX4466 麥克風直笛音高辨識與計分。
 
-**音高遊戲已整合進同一份韌體**（模式選單 `GAME`）：選 SD 曲目和高／低音域後，吹奏時即時辨識音高並判分。TFT 顯示預告音條、音準狀態和結算分數；七段顯示器已移除。詳見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。藍牙傳輸與音高辨識都位於 `firmware/music_player/`。
+**第一次使用請讀 [使用手冊.md](使用手冊.md)**，其中包含接線、MPLAB X 設定、燒錄、電腦傳歌、全部按鍵與除錯步驟。
 
-## 使用
+## 功能與驗證狀態
 
-1. 將整個 `firmware/music_player/` 放進同一個 MPLAB X PIC18F4520 專案（XC8 3.00、`-O2`），Source Files 加入 `music_player.c`、`game_core.c`、`pitch_engine.c`、`audio_capture.c` 這 4 支 `.c`，`.h` 放同目錄即可。不加巨集直接建置就是目前的整合測試版；詳見[播放器說明](firmware/music_player/README.md)。
-2. 依 [PINS.md](PINS.md) 接線並燒錄，按 RB2 進入模式選單。
-3. 選 **SD CARD** 可選歌、播放與刪除。選 **BLUETOOTH** 後等待 `WAIT PC`，在主機端使用已配對 HC-05 的**傳出 COM 埠**：
+| 功能 | 說明與狀態 |
+| --- | --- |
+| SD 播放 | 選歌、五聲道播放、刪歌；播放器 v2.0 文件記錄已有實機測試 |
+| 藍牙傳歌 | HC-05 9600 baud，分包確認、CRC、存卡、邊收邊播與斷線續傳；v2.0 文件記錄已有實機測試 |
+| 播放效果 | 升降調、加減速、顫音、占空比與暫停 |
+| 直笛遊戲 | 已整合選曲、四種音域、預告音條、音高提示、計分與結算；目前整合版仍待完整上板驗證 |
+| 目前本機建置 | 已有 XC8 4.00 production HEX 與容量報告；本次文件整理未重新編譯或燒錄 |
 
-   ```powershell
-   cd tools
-   python translate.py midi/star.mid 5
-   python send_song_bt.py output/star.json --port COM8
+本機 `memoryfile.xml` 現有紀錄：程式 31,788／32,768 bytes，RAM 1,392／1,536 bytes。這是既有建置產物的紀錄，修改來源後須重新 Clean and Build 才能確認新結果。
+
+## 專案結構
+
+```text
+final_project.X/
+├─ src/
+│  ├─ music_player.c         唯一 main、組態位元、主選單與播放器
+│  ├─ game_core.c            目標音與計分
+│  ├─ pitch_engine.c         YIN 音高辨識
+│  ├─ audio_capture.c        ADC 收音
+│  ├─ config.h               功能開關與參數
+│  └─ *.h                    SD、藍牙、TFT、播放與遊戲模組
+├─ nbproject/                MPLAB X 專案與建置組態
+├─ Makefile                  IDE 建置入口
+├─ build/                    編譯中間檔
+└─ dist/default/production/  HEX 與容量報告
+```
+
+主機端工具保留在 [GitHub 專題儲存庫](https://github.com/alanliu0711/Microprocessor-Final-Project) 的 `tools/`。主機工具位於本儲存庫的 [tools/](tools/)。這份 MPLAB 專案從 `src/` 編譯；請先確認正在修改的是哪一份來源。
+
+## 建置與燒錄摘要
+
+1. MPLAB X 開啟本機的 `final_project.X`，或新建專案並從 `firmware/music_player/` 加入程式。Device 選 PIC18F4520，Hardware Tool 選實際接上的 PICkit 4。
+2. 使用目前已設定的 XC8 4.00、`-O2`；Source Files 應有 `src/` 下四支 `.c`。
+3. 首次建置前確認編譯命令已帶入有效 DFP。以下為 DFP 路徑範例，請換成實際的 Windows 使用者及套件版本。
+
+   ```text
+   -mdfp=C:/Users/<Windows使用者>/.mchp_packs/Microchip/PIC18Fxxxx_DFP/1.8.178/xc8
    ```
 
-   `COM8` 僅是例子。主機依賴：`python -m pip install mido pyserial`。同名不同內容的歌會被拒絕；可先從 SD 刪除舊曲，或用 `--name 新名稱`。
+4. 執行 Clean and Build，確認 `BUILD SUCCESSFUL` 與容量未超限。
+5. 依手冊接妥 ICSP、供電與共地，執行 Make and Program Device；確認燒錄與驗證完成。
+6. 重新上電，按 RB2 進入選單。詳細步驟、電源選項與 HEX 路徑見使用手冊。
 
-| 畫面 | RB0 | RB1 | RB2 | RC0 |
+[播放器設計說明](firmware/music_player/README.md)與[遊戲設計說明](firmware/music_player/GAME_GUIDE.md) 保留 XC8 3.00 的歷史建置紀錄；本專案目前組態為 XC8 4.00，操作以本層文件與實際組態為準。
+
+## 完整遊戲流程圖
+
+下圖對應預設 SD＋藍牙＋遊戲組態。GAME 使用已存入 SD 的曲目；藍牙傳歌是獨立模式，並非在遊戲中同步接收。
+
+```mermaid
+flowchart TD
+    Power["上電或重置"] --> Init["初始化時脈、GPIO、TFT、計時器與介面"]
+    Init --> Welcome["顯示歡迎畫面"]
+    Welcome -->|"RB2"| Menu{"主選單：RB0／RB1 選擇，RB2 確定"}
+    Menu -->|"BLUETOOTH"| BT["等待電腦傳歌：WAIT PC"]
+    BT --> Transfer["接收、驗證、寫入 SD；達門檻後邊收邊播"]
+    Transfer -->|"完成或停止；失敗時顯示錯誤"| Menu
+    Menu -->|"SD CARD"| Player["選曲、播放或刪除；RC0 返回"]
+    Player --> Menu
+    Menu -->|"GAME"| Catalog{"SD 目錄可讀且有歌曲？"}
+    Catalog -->|"讀取失敗"| Error["顯示 SD ERROR 與代碼"]
+    Catalog -->|"沒有歌曲"| Empty["顯示 NO SONGS；先到藍牙模式傳歌"]
+    Error -->|"確認後返回"| Menu
+    Empty -->|"確認後返回"| Menu
+    Catalog -->|"有歌曲"| Song["RB0／RB1 選歌"]
+    Song -->|"RC0"| Menu
+    Song -->|"RB2 長按約 2 秒"| Delete{"刪除確認"}
+    Delete -->|"RC0 取消"| Song
+    Delete -->|"RB2 確認"| Deleted{"更新 SD 目錄"}
+    Deleted -->|"成功且仍有歌曲"| Song
+    Deleted -->|"刪除後無曲目"| Empty
+    Deleted -->|"寫入失敗"| Error
+    Song -->|"RB2 短按"| Select{"讀取所選曲目的目錄項"}
+    Select -->|"失敗"| Error
+    Select -->|"成功"| Range["選擇音域：C5–B6／C4–B5／C3–B4／C2–B3"]
+    Range -->|"RC0：離開本次選曲流程"| Menu
+    Range -->|"RB2"| Prepare["清空本局分數、讀取歌曲標頭、準備預告音條"]
+    Prepare --> Valid{"歌曲資料有效？"}
+    Valid -->|"否"| Error
+    Valid -->|"是"| Lead["約 3 秒無聲前奏；開始遊戲時鐘與收音"]
+    Lead --> Loop["遊戲主迴圈：按共同時間軸處理歌曲、收音與畫面"]
+    Loop --> Key{"RC0 操作？"}
+    Key -->|"短按"| Pause["暫停：停音、暫停遊戲時間"]
+    Pause -->|"再次短按"| Loop
+    Pause -->|"長按約 2 秒"| Stop["終止本局並關閉收音與蜂鳴器"]
+    Key -->|"長按約 2 秒"| Stop
+    Key -->|"未停止"| Events["套用到期歌曲事件；五路蜂鳴器播放伴奏"]
+    Events --> Target["取活動聲道最高音，按八度移入所選音域"]
+    Target --> Detect["ADC 分批取樣；YIN 估測音高；檢查靜音與削波"]
+    Detect --> Score["比較目標與偵測音高；累計有效命中時間與片段分數"]
+    Score --> UI["更新預告音條、目標／收音標記與音準提示"]
+    UI --> State{"曲終或讀取失敗？"}
+    State -->|"尚未結束"| Loop
+    State -->|"讀取失敗"| Error
+    State -->|"正常曲終"| Finish["結算最後片段；關閉收音與蜂鳴器"]
+    Finish --> Result["FINISHED：分數、評級、TARGETS、SCORED"]
+    Stop --> Stopped["STOPPED：本次終止時的結算結果"]
+    Result --> Choice{"結算操作"}
+    Stopped --> Choice
+    Choice -->|"RB2 重玩：沿用歌曲與音域"| Prepare
+    Choice -->|"RC0 返回"| Menu
+```
+
+## 常用按鍵
+
+| 場景 | RB0 | RB1 | RB2 | RC0 |
 | --- | --- | --- | --- | --- |
-| 歡迎 | — | — | 開始 | — |
-| 模式選單 | 上一項 | 下一項 | 確定 | — |
-| SD 選歌 | 上一首 | 下一首 | 短按播放；長按約兩秒進入刪除確認 | 返回 |
-| 刪除確認 | — | — | 確認刪除 | 取消 |
-| 播放中 | 單擊升調／雙擊降調 | 單擊加速／雙擊減速 | 單擊顫音／雙擊切換占空比 | 短按暫停／繼續；長按約兩秒終止 |
+| 歡迎 | — | — | 進入主選單 | — |
+| 選單／選曲／音域 | 上一項 | 下一項 | 確定 | 可返回的畫面返回 |
+| 音樂播放 | 單擊升調／雙擊降調 | 單擊加速／雙擊減速 | 單擊顫音／雙擊占空比 | 短按暫停／繼續；長按約 2 秒停止 |
+| 遊戲中 | — | — | — | 短按暫停／繼續；長按約 2 秒終止 |
+| 遊戲結算 | — | — | 重玩 | 返回 |
 
-每首歌結束、終止或播放出錯後，效果恢復預設值。播放畫面顯示移調、速度、顫音、占空比和播放／暫停狀態。詳細操作、SD 格式、續傳和錯誤碼見 [播放器說明](firmware/music_player/README.md)。遊戲接線、操作和建置限制見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。
+## 使用限制
 
-## 資料流與限制
+- SD 使用 PMS1 原始區塊格式，不支援 FAT 檔案複製；請使用專題專用卡。
+- 曲庫最多 12 首，歌名 1～15 個英文字母、數字、底線或連字號。
+- 目前 GAME 事件位移為 16 bit，長歌不保證完整遊玩；先使用小於 64 KiB 的短曲。
+- 最高分保存與預設整合版 MIC CHECK 關閉，以符合晶片容量。
+- 麥克風可能收到伴奏；必須比較只有伴奏與加入吹奏兩種測試，不能把電腦測試當成實機辨識精度。
 
-`MIDI → tools/translate.py → JSON → tools/send_song_bt.py → HC-05 → PIC → microSD → 五聲道播放`。歌曲是四 byte 事件流；PIC 將 A3 以下的音提高八度以避開蜂鳴器低頻雜音。目前所有聲道採相同占空比。轉譯器會合併 MIDI 裡同時間、同音高的重複事件。
+[期末專題規則 PDF](2026微算機期末專題規則.pdf)
 
-SD 使用專用的 `PMS1` **原始區塊格式，並非 FAT**；電腦不能當一般檔案讀取。目錄最多 12 首；刪除只移除目錄項，新歌優先使用足夠大的空洞。藍牙傳輸達 4096 byte 已寫入資料後開始播放；斷線時可播放已緩衝部分，用盡則停音顯示 `BUFFERING`，重連後續傳。斷電會失去未完成傳輸，未提交的歌不會出現在曲庫；**目錄只有單一副本，目錄寫入時斷電仍可能損壞曲庫**。
-
-## 目錄
-
-| 路徑 | 內容 |
-| --- | --- |
-| [`firmware/music_player/`](firmware/music_player/) | 正式播放器韌體與詳細說明 |
-| [`tools/`](tools/) | MIDI 轉譯、藍牙傳歌、桌面試聽與範例歌曲 |
-| [PINS.md](PINS.md) | 正式版腳位與 SPI 共用接線 |
+文件核對日期：2026-12-15。詳細操作與檢查表見 [使用手冊](使用手冊.md)。
