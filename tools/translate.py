@@ -1,9 +1,7 @@
 import argparse
 import json
 import os
-import time
 import mido
-import serial
 
 class PicMidiTranslator:
     def __init__(self, num_channels=3, steal_mode='oldest'):
@@ -108,46 +106,12 @@ def save_to_output_folder(midi_path, num_channels, events):
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(output_data, f, indent=2)
 
-    print(f"[模式 0] 轉譯成功！共 {len(events)} 筆指令 (含檔頭與結束碼)，已儲存至 '{output_path}'。")
-
-def send_to_bluetooth(events, port, baudrate=115200):
-    try:
-        ser = serial.Serial(port, baudrate, timeout=1)
-        print(f"[模式 1] 成功連線至藍牙 {port} (Baudrate: {baudrate})，2秒後開始傳輸...")
-        time.sleep(2)
-    except Exception as e:
-        print(f"無法開啟藍牙序列埠 {port}: {e}")
-        return
-
-    try:
-        total = len(events)
-        for idx, (val16, ch, note) in enumerate(events, 1):
-            byte0 = (val16 >> 8) & 0xFF
-            byte1 = val16 & 0xFF
-            packet = bytes([byte0, byte1, ch, note])
-            ser.write(packet)
-            time.sleep(0.002)
-
-            if idx % 100 == 0 or idx == total:
-                print(f"\r傳輸進度: {idx}/{total} 筆 ({idx*100//total}%)", end="")
-
-        print("\n樂譜傳輸完成！PIC18F4520 已收到完整音軌資訊並正在播放。")
-
-    except KeyboardInterrupt:
-        print("\n傳輸手動中斷！發送結束碼...")
-        ser.write(bytes([0x00, 0x00, 0xFE, 0x00]))
-    finally:
-        ser.close()
+    print(f"轉譯成功！共 {len(events)} 筆指令 (含檔頭與結束碼)，已儲存至 '{output_path}'。")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="將 MIDI 轉譯為 PIC18F4520 專用的 4-Byte 樂譜資料")
     parser.add_argument("midi_file", help="輸入的 MIDI 檔案路徑 (例如: song.mid)")
     parser.add_argument("channels", type=int, help="要轉換的音軌/蜂鳴器數量 (1~5)")
-    parser.add_argument("mode", type=int, nargs="?", default=0, choices=[0, 1],
-                        help="功能選擇: 0 = 輸出至 output 資料夾 (預設), 1 = 透過藍牙傳送")
-    parser.add_argument("-p", "--port", type=str, default="COM5", help="藍牙 COM Port (預設: COM5)")
-    parser.add_argument("-b", "--baud", type=int, default=115200, help="藍牙 UART 鮑率 (預設: 115200)")
-
     args = parser.parse_args()
 
     if args.channels < 1 or args.channels > 5:
@@ -159,10 +123,7 @@ if __name__ == "__main__":
         translator = PicMidiTranslator(num_channels=args.channels, steal_mode='oldest')
         pic_events = translator.translate_file(args.midi_file)
 
-        if args.mode == 0:
-            save_to_output_folder(args.midi_file, args.channels, pic_events)
-        elif args.mode == 1:
-            send_to_bluetooth(pic_events, port=args.port, baudrate=args.baud)
+        save_to_output_folder(args.midi_file, args.channels, pic_events)
 
     except FileNotFoundError:
         print(f"找不到檔案 '{args.midi_file}'，請確認路徑是否正確。")
