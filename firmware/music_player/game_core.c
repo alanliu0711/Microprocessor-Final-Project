@@ -14,30 +14,29 @@ uint32_t game_event_delay(const uint8_t event[4]) {
     return ((uint32_t)delay*GAME_TEMPO_PERCENT)/100U;
 }
 
-uint8_t game_effective_note(uint8_t note, int8_t transpose) {
-    int16_t n;
+uint8_t player_output_note(uint8_t note, int8_t transpose, uint8_t game_low_note) {
+    int16_t low = PLAYER_LOW_NOTE_LIMIT + 1U;
+    int16_t high = PLAYER_LAST_PERIOD_NOTE;
     if (!note || note > 127U) return 0;
-    n = (int16_t)note + transpose;
-    while (n <= (int16_t)PLAYER_LOW_NOTE_LIMIT) n += 12;
-    if (n > 107) n = 107;
-    return (uint8_t)n;
+    if (game_low_note) {
+        low = game_low_note < PLAYER_FIRST_PERIOD_NOTE ? PLAYER_FIRST_PERIOD_NOTE : game_low_note;
+        high = game_low_note + GAME_RANGE_SPAN;
+    }
+    int16_t pitch = (int16_t)note + transpose;
+    return pitch >= low && pitch <= high ? (uint8_t)pitch : 0;
 }
 
-uint8_t game_highest_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose) {
+uint8_t game_target_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose, uint8_t low_note) {
     uint8_t highest = 0;
     for (uint8_t i = 0; i < PLAYER_CHANNELS; ++i) {
-        uint8_t note = game_effective_note(notes[i], transpose);
-        if (note > highest) highest = note;
+        if (notes[i] <= 127U && notes[i] > highest) highest = notes[i];
     }
-    return highest;
-}
-
-/* Move a target by octaves into the selected two-octave range. */
-uint8_t game_fold_note(uint8_t note, uint8_t low_note) {
-    if (!note) return 0;
-    while (note < low_note) note += 12U;
-    while (note > low_note + GAME_RANGE_SPAN) note -= 12U;
-    return note;
+    if (!highest) return 0;
+    int16_t pitch = (int16_t)highest + transpose;
+    int16_t high_note = low_note + GAME_RANGE_SPAN;
+    while (pitch < low_note) pitch += 12;
+    while (pitch > high_note) pitch -= 12;
+    return (uint8_t)pitch;
 }
 
 uint16_t game_note_hz(uint8_t note) {

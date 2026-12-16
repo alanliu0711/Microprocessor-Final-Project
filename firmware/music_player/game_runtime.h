@@ -13,8 +13,6 @@ static uint32_t capture_ms;
 static uint16_t capture_generation;
 static uint8_t analyzing, clipped_frames, completed_pitch_status;
 
-static uint8_t game_low_note = GAME_HIGH_LOW_NOTE;
-
 static bool game_rc0_down(void) {
 #if TFT_UART_MIRROR
     mirror_poll();
@@ -176,7 +174,7 @@ static void kara_push(uint32_t start, uint8_t note) {
 }
 /* Same target rule as the game loop, applied once per timestamp. */
 static void la_commit(void) {
-    uint8_t note = game_fold_note(game_highest_note(la_notes, transpose_offset), game_low_note);
+    uint8_t note = game_target_note(la_notes, transpose_offset, game_low_note);
     if (note != la_last) { kara_push(la_time, note); la_last = note; }
 }
 static bool la_step(void) {
@@ -424,7 +422,7 @@ static void game_round(const char *name,uint8_t index) {
         if(!is_playing) break;
         if(current_state==STATE_PAUSED) continue;
         now=game_now();
-        /* Apply simultaneous events as a group before choosing the middle voice. */
+        /* Apply simultaneous events as a group before choosing the highest note. */
         while(now>=deadline && is_playing) {
             late=now-deadline;
             if(late>game_debug_max_late_ms)
@@ -434,8 +432,7 @@ static void game_round(const char *name,uint8_t index) {
             if(!game_read_next(&offset,event,&deadline)) {is_playing=false;break;}
         }
         if(!is_playing) break;
-        game_target(&game_debug,
-                    game_fold_note(game_highest_note(base_notes,transpose_offset),game_low_note),now);
+        game_target(&game_debug, game_target_note(base_notes, transpose_offset, game_low_note), now);
         game_pitch_service();
         la_refill(now);
 #if TFT_UART_MIRROR

@@ -5,10 +5,12 @@
 #define _XTAL_FREQ 32000000UL
 #define PLAYER_CHANNELS 5U
 #define PLAYER_LOW_NOTE_LIMIT 57U
+#define PLAYER_FIRST_PERIOD_NOTE 40U
+#define PLAYER_LAST_PERIOD_NOTE 107U
 #define AUDIO_TICK_IE PIE1bits.TMR2IE
 #define AUDIO_TICK_IF PIR1bits.TMR2IF
-#if PLAYER_CHANNELS != 5 || PLAYER_LOW_NOTE_LIMIT < 39
-#error The unrolled five-voice 8-bit waveform engine requires five channels and a low-note limit >=39
+#if PLAYER_CHANNELS != 5 || PLAYER_LOW_NOTE_LIMIT + 1U < PLAYER_FIRST_PERIOD_NOTE
+#error Invalid channel count or playback range for the waveform engine
 #endif
 /* 1: play the song in flash_song_data.h instead of
    the SD card, for testing the game on a PIC without a card. */
@@ -46,7 +48,7 @@
 
 
 #define GAME_TRANSPOSE 0
-/* Both selections span two octaves. The accompaniment keeps its original pitch. */
+/* Each selection spans two octaves. Only targets are moved into that range. */
 #define GAME_HIGH_LOW_NOTE 72U  /* C5 .. B6: soprano recorder */
 #define GAME_LOW_LOW_NOTE 60U   /* C4 .. B5: lower voice */
 #define GAME_LOWER_LOW_NOTE 48U /* C3 .. B4 */
@@ -92,7 +94,7 @@
 #if GAME_TEMPO_PERCENT < 40 || GAME_TEMPO_PERCENT > 200
 #error GAME_TEMPO_PERCENT must be 40..200
 #endif
-#if GAME_HIGH_LOW_NOTE + GAME_RANGE_SPAN > 107 || GAME_LOW_LOW_NOTE + GAME_RANGE_SPAN > 107
+#if GAME_HIGH_LOW_NOTE + GAME_RANGE_SPAN > PLAYER_LAST_PERIOD_NOTE
 #error Game ranges must fit the MIDI pitch table
 #endif
 #if GAME_ONSET_GRACE_MS >= GAME_MIN_TARGET_MS

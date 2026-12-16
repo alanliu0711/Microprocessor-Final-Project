@@ -95,7 +95,7 @@ flowchart TD
     Pause -->|"長按約 2 秒"| Stop["終止本局並關閉收音與蜂鳴器"]
     Key -->|"長按約 2 秒"| Stop
     Key -->|"未停止"| Events["套用到期歌曲事件；五路蜂鳴器播放伴奏"]
-    Events --> Target["取活動聲道最高音，按八度移入所選音域"]
+    Events --> Target["將最高原音移入所選音域，供顯示與判定"]
     Target --> Detect["ADC 分批取樣；YIN 估測音高；檢查靜音與削波"]
     Detect --> Score["比較目標與偵測音高；累計有效命中時間與片段分數"]
     Score --> UI["更新預告音條、目標／收音標記與音準提示"]

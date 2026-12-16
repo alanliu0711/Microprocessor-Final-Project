@@ -21,7 +21,6 @@
 
 #define MAX_HW_CHANNELS PLAYER_CHANNELS
 #define ACTIVE_CHANNELS MAX_HW_CHANNELS
-#define LOW_NOTE_LIMIT PLAYER_LOW_NOTE_LIMIT
 #define NOTE_MAX_MS 400U
 #define NOTE_GAP_MS 20U
 
@@ -54,6 +53,7 @@ uint8_t duty_mode = 0;                     // ????: 0=50%(??), 1=25%(??), 2=12.5
 
 bool is_playing = false;
 static volatile bool game_active = false;
+static uint8_t game_low_note = GAME_HIGH_LOW_NOTE;
 static volatile uint32_t game_elapsed_ms;
 static bool bt_user_stop=false;
 
@@ -70,7 +70,6 @@ static void Reset_Playback_Effects(void) {
 // === MIDI ?? (0~127) ??????????? (??: 50us, 20kHz??) ===
 /* Q8 waveform period at 20 kHz for MIDI notes 40..107. The ISR
    alternates between adjacent integer periods using the fractional byte. */
-#define FIRST_PERIOD_NOTE 40U
 static const uint16_t midi_period_q8[] = {
     62131, 58644, 55352, 52246, 49313, 46545, 43933, 41467,
     39140, 36943, 34870, 32913, 31065, 29322, 27676, 26123,

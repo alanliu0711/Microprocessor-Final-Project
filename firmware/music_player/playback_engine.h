@@ -6,20 +6,11 @@
 
 void Update_All_Channels_Pitch(void) {
     int8_t vib_delta = vibrato_enabled ? vibrato_table[vibrato_step] : 0;
-    // The translator reuses buzzer channels, so the highest active note
-    // is treated as the melody at each event.
-    uint8_t melody_channel = 0;
-    uint8_t highest_note = 0;
-    for (uint8_t i = 0; i < ACTIVE_CHANNELS; i++) {
-        if (base_notes[i] > highest_note) {
-            highest_note = base_notes[i];
-            melody_channel = i;
-        }
-    }
+    uint8_t game_range = game_active ? game_low_note : 0;
 
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
-        uint8_t note = base_notes[i];
-        if (note == 0) {
+        uint8_t actual_note = player_output_note(base_notes[i], transpose_offset, game_range);
+        if (actual_note == 0) {
             AUDIO_TICK_IE = 0;
             ch_period_floor[i] = 0;
             ch_full_period[i] = 0;
@@ -29,11 +20,7 @@ void Update_All_Channels_Pitch(void) {
             continue;
         }
 
-        // 1. ????? (Transpose)
-        uint8_t actual_note = game_effective_note(note, transpose_offset);
-
-        // 2. ????????????????
-        uint16_t period_q8 = midi_period_q8[actual_note - FIRST_PERIOD_NOTE];
+        uint16_t period_q8 = midi_period_q8[actual_note - PLAYER_FIRST_PERIOD_NOTE];
         int16_t adjusted_period = (int16_t)(period_q8 >> 8) + vib_delta;
         uint8_t fraction = (uint8_t)period_q8;
         if (adjusted_period < 5) {
