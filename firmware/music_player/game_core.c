@@ -14,25 +14,48 @@ uint32_t game_event_delay(const uint8_t event[4]) {
     return ((uint32_t)delay*GAME_TEMPO_PERCENT)/100U;
 }
 
-uint8_t player_output_note(uint8_t note, int8_t transpose, uint8_t game_low_note) {
-    int16_t low = PLAYER_LOW_NOTE_LIMIT + 1U;
-    int16_t high = PLAYER_LAST_PERIOD_NOTE;
-    if (!note || note > 127U) return 0;
-    if (game_low_note) {
-        low = game_low_note < PLAYER_FIRST_PERIOD_NOTE ? PLAYER_FIRST_PERIOD_NOTE : game_low_note;
-        high = game_low_note + GAME_RANGE_SPAN;
+static bool note_conflicts(uint8_t note, const uint8_t out[PLAYER_CHANNELS]) {
+    for (uint8_t j = 0; j < PLAYER_CHANNELS; ++j) {
+        uint8_t x = out[j];
+        if (!x) continue;
+        uint8_t diff = note >= x ? (uint8_t)(note - x) : (uint8_t)(x - note);
+        if (diff <= PLAYER_FOLD_CONFLICT_SEMITONES) return true;
     }
-    int16_t pitch = (int16_t)note + transpose;
-    return pitch >= low && pitch <= high ? (uint8_t)pitch : 0;
+    return false;
+}
+
+void player_output_notes(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose,
+                         const uint8_t active_notes[PLAYER_CHANNELS],
+                         uint8_t out[PLAYER_CHANNELS]) {
+    uint8_t cand[PLAYER_CHANNELS];
+    for (uint8_t i = 0; i < PLAYER_CHANNELS; ++i) {
+        out[i] = 0;
+        cand[i] = 0;
+        uint8_t note = notes[i];
+        if (!note || note > 127U) continue;
+        int16_t pitch = (int16_t)note + transpose;
+        if (pitch > (int16_t)PLAYER_LOW_NOTE_LIMIT) {
+            if (pitch <= (int16_t)PLAYER_LAST_PERIOD_NOTE) out[i] = (uint8_t)pitch;
+        } else {
+            while (pitch <= (int16_t)PLAYER_LOW_NOTE_LIMIT) pitch += 12;
+            cand[i] = (uint8_t)pitch;
+        }
+    }
+    for (uint8_t pass = 0; pass < 2U; ++pass) {
+        for (uint8_t i = 0; i < PLAYER_CHANNELS; ++i) {
+            uint8_t folded = cand[i];
+            if (!folded) continue;
+            if (pass == 0U && active_notes[i] != folded) continue;
+            if (!note_conflicts(folded, out)) out[i] = folded;
+            cand[i] = 0;
+        }
+    }
 }
 
 uint8_t game_target_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose, uint8_t low_note) {
-    uint8_t highest = 0;
-    for (uint8_t i = 0; i < PLAYER_CHANNELS; ++i) {
-        if (notes[i] <= 127U && notes[i] > highest) highest = notes[i];
-    }
-    if (!highest) return 0;
-    int16_t pitch = (int16_t)highest + transpose;
+    uint8_t melody = notes[0];
+    if (!melody || melody > 127U) return 0;
+    int16_t pitch = (int16_t)melody + transpose;
     int16_t high_note = low_note + GAME_RANGE_SPAN;
     while (pitch < low_note) pitch += 12;
     while (pitch > high_note) pitch -= 12;

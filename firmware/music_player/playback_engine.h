@@ -4,12 +4,21 @@
 /* Included once by music_player.c after storage, TFT and Bluetooth helpers.
    Audio waveform, timer interrupts, playback buttons and hardware startup. */
 
+static uint8_t playing_note[MAX_HW_CHANNELS] = {0};
+
 void Update_All_Channels_Pitch(void) {
     int8_t vib_delta = vibrato_enabled ? vibrato_table[vibrato_step] : 0;
-    uint8_t game_range = game_active ? game_low_note : 0;
+    uint8_t active_notes[MAX_HW_CHANNELS];
+    uint8_t output_notes[MAX_HW_CHANNELS];
 
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
-        uint8_t actual_note = player_output_note(base_notes[i], transpose_offset, game_range);
+        active_notes[i] = ch_full_period[i] ? playing_note[i] : 0;
+    }
+    player_output_notes(base_notes, transpose_offset, active_notes, output_notes);
+
+    for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
+        uint8_t actual_note = output_notes[i];
+        playing_note[i] = actual_note;
         if (actual_note == 0) {
             AUDIO_TICK_IE = 0;
             ch_period_floor[i] = 0;
@@ -29,8 +38,9 @@ void Update_All_Channels_Pitch(void) {
         }
         uint8_t period = (uint8_t)adjusted_period;
 
-        // Use the same duty cycle for every active buzzer.
-        uint16_t high_t = (uint16_t)period >> (1U + duty_mode);
+        // Channel 0 is the dedicated melody voice; channels 1..4 are accompaniment.
+        uint8_t duty_shift = (i == 0) ? (game_active ? 2U : 1U) : (uint8_t)(2U + duty_mode);
+        uint16_t high_t = (uint16_t)period >> duty_shift;
         if (high_t == 0) high_t = 1;
         AUDIO_TICK_IE = 0;
         if (!ch_full_period[i] || ch_period_floor[i] != period ||
@@ -52,6 +62,7 @@ void All_Buzzers_Off(void) {
     for (uint8_t i = 0; i < MAX_HW_CHANNELS; i++) {
         note_gate_ms_counter[i] = 0;
         base_notes[i] = 0;
+        playing_note[i] = 0;
         ch_full_period[i] = 0;
         ch_high_ticks[i] = 0;
         ch_counter[i] = 0;

@@ -4,12 +4,13 @@
 /* Shared settings for the integrated player/game. Rebuild after editing. */
 #define _XTAL_FREQ 32000000UL
 #define PLAYER_CHANNELS 5U
-#define PLAYER_LOW_NOTE_LIMIT 57U
+#define PLAYER_LOW_NOTE_LIMIT 51U
 #define PLAYER_FIRST_PERIOD_NOTE 40U
 #define PLAYER_LAST_PERIOD_NOTE 107U
+#define PLAYER_FOLD_CONFLICT_SEMITONES 2U
 #define AUDIO_TICK_IE PIE1bits.TMR2IE
 #define AUDIO_TICK_IF PIR1bits.TMR2IF
-#if PLAYER_CHANNELS != 5 || PLAYER_LOW_NOTE_LIMIT + 1U < PLAYER_FIRST_PERIOD_NOTE
+#if PLAYER_CHANNELS != 5 || PLAYER_LOW_NOTE_LIMIT + 1U < PLAYER_FIRST_PERIOD_NOTE || PLAYER_LOW_NOTE_LIMIT + 12U > PLAYER_LAST_PERIOD_NOTE
 #error Invalid channel count or playback range for the waveform engine
 #endif
 /* 1: play the song in flash_song_data.h instead of

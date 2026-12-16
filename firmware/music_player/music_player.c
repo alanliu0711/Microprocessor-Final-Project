@@ -49,7 +49,7 @@ int8_t  transpose_offset = 0;              // ????? (-12 ~ +12 ??)
 uint8_t tempo_percent = 100;               // ??????? (40% ~ 200%, ????)
 bool    vibrato_enabled = false;           // ??????
 uint8_t vibrato_step = 0;                  // ?? LFO ??
-uint8_t duty_mode = 0;                     // ????: 0=50%(??), 1=25%(??), 2=12.5%(?????)
+uint8_t duty_mode = 0;                     // Accompaniment duty: 0=25%, 1=12.5%, 2=6.25% (melody fixed 50% / 25% in game)
 
 bool is_playing = false;
 static volatile bool game_active = false;
@@ -238,7 +238,7 @@ static void ui_status_line(uint8_t y,const char *text,uint16_t color){
 static void ui_playback_status(bool force){
     static int8_t shown_pitch=127;
     static uint8_t shown_speed=0,shown_duty=255,shown_vibrato=255,shown_state=255;
-    static const char *const duty_labels[3]={"DUTY 50%","DUTY 25%","DUTY 12%"};
+    static const char *const duty_labels[3]={"M50 A25%","M50 A12%","M50 A6%"};
     if(force||shown_pitch!=transpose_offset){
         char pitch[10]="PITCH +00";
         uint8_t amount=(transpose_offset<0)?(uint8_t)(-transpose_offset):(uint8_t)transpose_offset;

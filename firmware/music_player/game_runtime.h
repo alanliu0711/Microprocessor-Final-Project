@@ -422,7 +422,7 @@ static void game_round(const char *name,uint8_t index) {
         if(!is_playing) break;
         if(current_state==STATE_PAUSED) continue;
         now=game_now();
-        /* Apply simultaneous events as a group before choosing the highest note. */
+        /* Apply simultaneous events as a group before reading the melody channel. */
         while(now>=deadline && is_playing) {
             late=now-deadline;
             if(late>game_debug_max_late_ms)

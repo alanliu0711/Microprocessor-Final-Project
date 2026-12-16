@@ -10,8 +10,10 @@ typedef struct {
     uint8_t target_note;
     int8_t feedback; /* -1 low, 0 match, 1 high, 2 no pitch, 3 rest/out of range */
 } GameState;
-/* A zero range start uses the normal music playback range. */
-uint8_t player_output_note(uint8_t note, int8_t transpose, uint8_t game_low_note);
+/* Resolve buzzer outputs across all channels: keep in-range notes, fold low notes unless conflicting. */
+void player_output_notes(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose,
+                         const uint8_t active_notes[PLAYER_CHANNELS],
+                         uint8_t out[PLAYER_CHANNELS]);
 uint8_t game_target_note(const uint8_t notes[PLAYER_CHANNELS], int8_t transpose, uint8_t low_note);
 uint16_t game_note_hz(uint8_t note);
 #define GAME_LANE_LOW_NOTE 36U
