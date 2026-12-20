@@ -29,10 +29,10 @@ PIC 應先進入 `BLUETOOTH` 並顯示 `WAIT PC`。`COM8` 請換成 Windows 配�
 - `--melody-midi <path>`：載入獨立提取的主旋律 MIDI 鎖定至 `ch 1`（單音），從主 MIDI 扣除對應的主旋律音符後，將其餘伴奏分配至 `ch 2～N`。
 - `--melody-track <N>`：在單一 MIDI 內指定第 `N` 軌作為 `ch 1` 主旋律，其餘非打擊樂音軌分配至 `ch 2～N`。
 
-範例（以 `xiaoxingyun.mid` 搭配 `xiaoxingyun_mel.mid` 轉譯為 5 聲道，或指定單檔音軌）：
+範例（先準備自己的獨立主旋律 MIDI，或依實際 MIDI 音軌選擇主旋律）：
 
 ```powershell
-python translate.py midi/xiaoxingyun.mid 5 --melody-midi midi/xiaoxingyun_mel.mid
+python translate.py midi/song.mid 5 --melody-midi midi/my_melody.mid
 python translate.py midi/song.mid 5 --melody-track 1
 ```
 

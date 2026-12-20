@@ -254,7 +254,7 @@ flowchart LR
 | --- | --- |
 | Timer1 | 1 ms 歌曲／按鍵／遊戲時間基準 |
 | Timer2 | 50 µs 五聲道蜂鳴器波形中斷 |
-| Timer3＋CCP2 | 16 kHz 硬體定時啟動 ADC 收音 |
+| Timer3＋CCP2 | 16／8／4 kHz 硬體定時啟動 ADC 收音 |
 | ADC AN0 | MAX4466 10-bit 音訊取樣；`audio_start()` 將 AN0 切為類比 |
 | MSSP SPI | SD 與 TFT，在主迴圈依 CS 分時使用 |
 | EUSART | HC-05 9600 baud；虛擬螢幕測試版改供電腦使用，不能同時接藍牙 |
@@ -262,6 +262,6 @@ flowchart LR
 
 ## 建置與實機驗證
 
-整合建置已用 XC8 3.00 `-O2` 編譯成功，程式空間 97.9%、RAM 90.6%。`SONG_SOURCE_FLASH=1` 是沒有 SD 的獨立遊戲測試建置；`TFT_UART_MIRROR=1` 是虛擬螢幕建置。兩者不代表整合版接線。詳細建置方式見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。
+整合建置已用 XC8 3.00 `-O2` 編譯成功，程式空間 99.97%、RAM 91.54%（來源 06ac536）。`SONG_SOURCE_FLASH=1` 是沒有 SD 的獨立遊戲測試建置；`TFT_UART_MIRROR=1` 是虛擬螢幕建置。兩者不代表整合版接線。詳細建置方式見 [遊戲說明](firmware/music_player/GAME_GUIDE.md)。
 
-整合版的 TFT／SD／藍牙／蜂鳴器已實機測試；**MAX4466 接線，以及遊戲與藍牙同時存在的正式韌體仍待完整上板驗證**。
+整合版已完成實機測試，涵蓋 TFT／SD／藍牙／蜂鳴器及外接麥克風遊戲。團隊實測未發現蜂鳴器伴奏干擾音高辨識。

@@ -7,3 +7,6 @@ dist/
 
 # Local MPLAB projects and generated files stay outside this repository.
 mplab/
+
+# Local-only course rules, outlines and report drafts.
+/.report-private/
