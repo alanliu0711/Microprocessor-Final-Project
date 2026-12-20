@@ -4,6 +4,8 @@
 
 **第一次使用請讀 [使用手冊.md](使用手冊.md)**，其中包含接線、MPLAB X 設定、燒錄、電腦傳歌、全部按鍵與除錯步驟。
 
+[期末專題報告（PDF，10 頁）](docs/PIC_Music_Player_Final_Report.pdf) · [實機接線圖與腳位表](PINS.md)
+
 ## 實機成品與展示
 
 <p align="center">
@@ -55,7 +57,7 @@ Microprocessor-Final-Project/
 ├─ README.md                 專案介紹與遊戲流程圖
 ├─ 使用手冊.md               接線、燒錄與操作
 ├─ PINS.md                   PIC 腳位與周邊接線表
-└─ docs/                     正式期末報告 PDF（完成後加入）
+└─ docs/                     期末專題報告 PIC_Music_Player_Final_Report.pdf
 ```
 
 本機透過 MPLAB X 開啟的 `final_project.X` 有自己的目錄。若依本機配置將韌體放入 `src/`，MPLAB X 建置會使用該處的來源，並將 HEX 產生在 `dist/default/production/`。

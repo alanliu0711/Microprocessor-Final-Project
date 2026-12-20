@@ -7,6 +7,7 @@
 - [PIC 腳位總表](#pic-腳位總表)
 - [PIC 主電源與重置](#pic-主電源與重置)
 - [PICkit 4 燒錄器](#pickit-4-燒錄器icsp)
+- [供電與九路訊號](#供電與九路訊號)
 - [microSD 模組](#microsd-模組spi)
 - [TFT 顯示器](#tft-顯示器spi)
 - [HC-05 藍牙模組](#hc-05-藍牙模組)
@@ -31,13 +32,13 @@
 | 24 | RC5／SDO | microSD 與 TFT 共用 SPI MOSI |
 | 25 | RC6／TX | 經電平轉換接 HC-05 RXD |
 | 26 | RC7／RX | 經電平轉換接 HC-05 TXD |
-| 28 | RD5 | TFT CS，需 3.3 V 電平轉換或合適分壓 |
+| 28 | RD5 | TFT CS，經電平轉換至 3.3 V |
 | 29 | RD6 | TFT DC，需 3.3 V 電平轉換 |
 | 30 | RD7 | TFT RES，需 3.3 V 電平轉換 |
 | 33～35 | RB0～RB2 | 上一項、下一項、確定及播放效果鍵；低電位按下 |
 | 39～40 | RB6／PGC、RB7／PGD | PICkit 燒錄，保留 |
 
-MAX4466 與 HC-05 轉接板的供電依各自模組規格；專案使用的 MAX4466 與標示 3.6～6 V 供電的 HC-05 轉接板接 5 V。PIC 與 TFT、藍牙 UART 之間維持原已實測的電平轉換接法。TFT CS 不可接地，也不可直接接 PIC 的 5 V 輸出。
+以下為本組實機配置。其他版本的模組請依各板規格分別核對 VCC 與訊號電平。TFT CS 由 RD5 經轉換板控制，不接地。
 
 **兩個 SPI 裝置共用 RC3／RC5**，各有獨立 CS。讀 SD 時 TFT CS 必須為高；畫 TFT 時 SD CS 必須為高。TFT 不接 RC4，不會驅動 SD 的 MISO。七段顯示器已從整合版移除，RA1／RA2 不需接線。
 
@@ -88,107 +89,71 @@ flowchart LR
 
 使用外接 5 V 電源供電時，在 MPLAB X 關閉 PICkit 的 `Power target circuit`，並保留 VDD 感測與共地接線。PICkit 端以接頭的第 1 腳標記確認方向。 [Microchip PICkit 4 接腳表](https://onlinedocs.microchip.com/oxy/GUID-CE8CBDF8-D51B-4BC5-8EF8-F01B7427113D-en-US-4/GUID-A03031A3-B98D-4579-BE3C-399B78B72D3A.html)
 
-### microSD 模組（SPI）
+### 供電與九路訊號
+
+| 電源 | 接點 |
+| --- | --- |
+| 5 V | PIC VDD、MAX4466、五顆無源蜂鳴器 VCC、X0053 VCC、穩壓器輸入、三片轉換板 HV |
+| 穩壓器輸出 3.3 V | TFT VCC、實機藍牙模組 VCC、三片轉換板 LV |
+| GND | PIC VSS、穩壓器、各模組、三片轉換板兩側 GND 全部共地 |
 
 ```mermaid
 flowchart LR
-    VCC["模組規格電源"] --- SDVCC["microSD VCC"]
-    GND["共地 GND"] --- SDGND["microSD GND"]
-    RC2["PIC RC2 · 17"] -->|依板規格轉換| CS["microSD CS／SS"]
-    RC3["PIC RC3／SCK · 18"] -->|依板規格轉換| SCK["microSD SCK／CLK"]
-    RC5["PIC RC5／SDO · 24"] -->|依板規格轉換| MOSI["microSD DI／MOSI"]
-    MISO["microSD DO／MISO"] --> RC4["PIC RC4／SDI · 23"]
+    V5["5 V"] --- REG["穩壓器"] --- V3["3.3 V"]
+    V5 --- MAIN["PIC、MAX4466、X0053、五顆蜂鳴器、三片 HV"]
+    V3 --- LOW["TFT、HC-05、三片 LV"]
+    G["共地"] --- ALL["所有模組、穩壓器及轉換板兩側 GND"]
 ```
 
-| 模組腳位 | 接法 |
-| --- | --- |
-| VCC | 依轉接板規格接電源。支援 5 V 供電的轉接板可接 5 V，僅支援 3.3 V 的板接 3.3 V |
-| GND | 板端 GND |
-| CS／SS | PIC 第 17 腳 RC2 → microSD |
-| SCK／CLK | PIC 第 18 腳 RC3／SCK → microSD，與 TFT 共用 PIC 的輸出 |
-| DI／MOSI | PIC 第 24 腳 RC5／SDO → microSD，與 TFT 共用 PIC 的輸出 |
-| DO／MISO | microSD → PIC 第 23 腳 RC4／SDI |
+```mermaid
+flowchart LR
+    A["RC3 18 / RC5 24"] --> B["兩路 5 V → 3.3 V"]
+    B --> C["TFT SCK / MOSI"]
+    B --> D["SD SCK / MOSI"]
+    E["RD5–7 28–30"] --> F["三路 5 V → 3.3 V"] --> H["TFT CS / DC / RES"]
+    I["RC2 17"] --> J["5 V → 3.3 V"] --> K["SD CS"]
+    L["SD MISO"] --> M["3.3 V → 5 V"] --> N["RC4 23"]
+    O["RC6 TX 25"] --> P["5 V → 3.3 V"] --> Q["HC-05 RXD"]
+    R["HC-05 TXD"] --> S["3.3 V → 5 V"] --> T["RC7 RX 26"]
+```
 
-依轉接板規格核對供電與 SPI 訊號電平。對於只接受 3.3 V 邏輯的輸入，PIC 的 CS、SCK、MOSI 需降為 3.3 V。MISO 由模組輸出，需符合 PIC 的輸入電平要求。
+每片轉換板有 12 孔。HV、LV 與兩個 GND 占四孔，其餘八孔構成四對訊號通道。三片共 12 路，使用 9 路，剩餘 3 路。下表序號用於清點，實際通道依板上標示配對。
+
+| 路 | PIC 端（5 V） | 轉換方向 | 周邊端（3.3 V） |
+| --- | --- | --- | --- |
+| 1 | RC3／18 | HV → LV | TFT SCK、SD SCK 共用 |
+| 2 | RC5／24 | HV → LV | TFT MOSI、SD MOSI 共用 |
+| 3 | RD5／28 | HV → LV | TFT CS |
+| 4 | RD6／29 | HV → LV | TFT DC |
+| 5 | RD7／30 | HV → LV | TFT RES |
+| 6 | RC2／17 | HV → LV | SD CS |
+| 7 | RC4／23 | HV ← LV | SD MISO |
+| 8 | RC6／25 TX | HV → LV | HC-05 RXD |
+| 9 | RC7／26 RX | HV ← LV | HC-05 TXD |
+
+### microSD 模組（SPI）
+
+X0053 的 VCC 接 5 V，SPI 訊號為 3.3 V。SCK、MOSI 在轉換後分接至 TFT 和 SD。SD CS 獨立控制，DO／MISO 須經轉換板回到 RC4。
 
 ### TFT 顯示器（SPI）
 
-```mermaid
-flowchart LR
-    VCC["模組規格電源"] --- TFTVCC["TFT VCC"]
-    GND["共地 GND"] --- TFTGND["TFT GND"]
-    RC3["PIC RC3／SCK · 18"] -->|轉為 3.3 V 邏輯| SCK["TFT SCK／SCL／CLK"]
-    RC5["PIC RC5／SDO · 24"] -->|轉為 3.3 V 邏輯| MOSI["TFT MOSI／SDA／DIN"]
-    RD5["PIC RD5 · 28"] -->|電平轉換或分壓| CS["TFT CS"]
-    RD6["PIC RD6 · 29"] -->|轉為 3.3 V 邏輯| DC["TFT DC／D-C"]
-    RD7["PIC RD7 · 30"] -->|轉為 3.3 V 邏輯| RST["TFT RES／RST"]
-    BL["依背光規格接線"] --- LED["TFT BL／BLK／LED（若有）"]
-    SDO["TFT SDO／MISO（若有）｜留空"]
-```
-
-| 模組腳位 | 接法 |
-| --- | --- |
-| VCC | 依 TFT 轉接板規格接電源。若標示僅支援 3.3 V，就接 3.3 V |
-| GND | 板端 GND |
-| SCK／SCL／CLK | PIC 第 18 腳 RC3／SCK → 3.3 V 電平轉換 → TFT |
-| MOSI／SDA／DIN | PIC 第 24 腳 RC5／SDO → 3.3 V 電平轉換 → TFT |
-| CS | PIC 第 28 腳 RD5 → 3.3 V 電平轉換或下述分壓 → TFT |
-| DC／D-C | PIC 第 29 腳 RD6 → 3.3 V 電平轉換 → TFT |
-| RES／RST | PIC 第 30 腳 RD7 → 3.3 V 電平轉換 → TFT |
-| BL／BLK／LED（若有） | 依該模組的背光供電、限流或使能腳規格接線。韌體未分配 PIC 控制腳 |
-| SDO／MISO（若有） | 留空 |
-
-TFT 的 CS 可使用第 5 路電平轉換。若沿用專案的電阻分壓接法，RD5 經 1 kΩ 接到 TFT CS，TFT CS 再經 2 kΩ 接 GND。microSD 與 TFT 各有獨立的 CS。
-
-#### TFT CS 電阻分壓接法
-
-```mermaid
-flowchart LR
-    RD5["PIC RD5 · 28"] --- R1["1 kΩ"] --- CS["TFT CS 分壓點"]
-    CS --- R2["2 kΩ"] --- GND["共地 GND"]
-```
+VCC 接穩壓器的 3.3 V 輸出。SCK、MOSI、CS、DC、RES 全部經電平轉換板。TFT SDO／MISO 留空。背光依模組規格接線，韌體未分配控制腳。
 
 ### HC-05 藍牙模組
 
-```mermaid
-flowchart LR
-    PWR["板端 5 V（本專題轉接板）"] --- VCC["HC-05 VCC"]
-    GND["共地 GND"] --- HCGND["HC-05 GND"]
-    RC6["PIC RC6／TX · 25"] -->|電平轉換| RXD["HC-05 RXD"]
-    TXD["HC-05 TXD"] -->|電平轉換| RC7["PIC RC7／RX · 26"]
-    MODE["HC-05 KEY／EN、STATE（若有）｜未分配 PIC 腳位"]
-```
-
-| 模組腳位 | 接法 |
-| --- | --- |
-| VCC | 專題使用的 3.6～6 V 轉接板接 5 V。其他版本依板規格供電 |
-| GND | 板端 GND |
-| RXD | PIC 第 25 腳 RC6／TX → 電平轉換 → HC-05 RXD |
-| TXD | HC-05 TXD → 電平轉換 → PIC 第 26 腳 RC7／RX |
-| KEY／EN、STATE（若有） | 使用正常資料傳輸模式，韌體未分配 PIC 腳位給這些訊號 |
-
-沿用專題已測的 UART 電平轉換接法。轉接板的供電規格與 RXD／TXD 的邏輯電平須分別確認。
+本機藍牙模組使用 3.3 V 供電。UART 設定為 9600 baud、8N1，TX 接對方 RX，兩路都經轉換板。KEY／EN、STATE 未分配 PIC 腳位。
 
 ### 五個無源蜂鳴器
 
-```mermaid
-flowchart LR
-    RD0["PIC RD0 · 19"] --- B1["蜂鳴器 1（＋ → −）"] --- GND["共地 GND"]
-    RD1["PIC RD1 · 20"] --- B2["蜂鳴器 2（＋ → −）"] --- GND
-    RD2["PIC RD2 · 21"] --- B3["蜂鳴器 3（＋ → −）"] --- GND
-    RD3["PIC RD3 · 22"] --- B4["蜂鳴器 4（＋ → −）"] --- GND
-    RD4["PIC RD4 · 27"] --- B5["蜂鳴器 5（＋ → −）"] --- GND
-```
+五顆均為三腳無源模組。每顆 VCC 接 5 V、GND 接共地，只有 SIG 連接對應的 PIC 輸出。各模組依絲印確認接腳順序。
 
-| 蜂鳴器 | 訊號端 | 回路端 |
-| --- | --- | --- |
-| 1 | PIC 第 19 腳 RD0 | GND |
-| 2 | PIC 第 20 腳 RD1 | GND |
-| 3 | PIC 第 21 腳 RD2 | GND |
-| 4 | PIC 第 22 腳 RD3 | GND |
-| 5 | PIC 第 27 腳 RD4 | GND |
-
-每顆蜂鳴器各用一路輸出。若本體有正負標記，正端接訊號腳，負端接 GND。
+| 聲道 | SIG | VCC | GND |
+| --- | --- | --- | --- |
+| 1 主旋律 | RD0／19 | 5 V | 共地 |
+| 2 伴奏 | RD1／20 | 5 V | 共地 |
+| 3 伴奏 | RD2／21 | 5 V | 共地 |
+| 4 伴奏 | RD3／22 | 5 V | 共地 |
+| 5 伴奏 | RD4／27 | 5 V | 共地 |
 
 ### 四顆按鍵
 

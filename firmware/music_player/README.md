@@ -8,7 +8,7 @@
 | `playback_engine.h` | 由主程式單次引入的五聲道音高更新、計時器中斷、播放按鈕與硬體初始化 |
 | `game_core.c` | 遊戲判分、目標音、音名與評級 |
 | `pitch_engine.c` | YIN 音高辨識 |
-| `audio_capture.c` | Timer3＋CCP2 以 16 kHz 觸發 AN0 取樣（高優先權中斷） |
+| `audio_capture.c` | Timer3＋CCP2 依四種遊戲音域以 16／16／8／4 kHz 觸發 AN0 取樣（高優先權中斷） |
 | `sd_music_storage.h` | SD 卡驅動、曲目目錄與歌曲事件讀取 |
 | `tft_ui.h` | TFT 顯示與選單畫面 |
 | `bluetooth_stream.h` | 藍牙收歌、緩衝、續傳及存入 SD |
@@ -38,11 +38,11 @@
 
 ## 接線
 
-- 蜂鳴器：RD0～RD4（DIP 腳 19～22、27）。
-- SD 模組：CS=RC2（17）、SCK=RC3（18）、MISO=RC4（23）、MOSI=RC5（24）。
-- TFT：SCK 與 MOSI 共用 RC3、RC5；CS=RD5（28）、DC=RD6（29）、RES=RD7（30）。TFT 是 3.3 V 邏輯；SCK、MOSI、DC、RES 經電平轉換器，CS 需第 5 路轉換，或 RD5 串 1 kΩ 且 TFT CS 到 GND 接 2 kΩ 分壓。TFT CS 不可接地，PIC、SD、TFT 共地。
+- 五顆三腳無源蜂鳴器的 SIG 分別接 RD0～RD4（DIP 腳 19～22、27），VCC 接 5 V，GND 共地。
+- X0053 以 5 V 供電，四路 SPI 訊號皆經電平轉換，包含 MISO 回讀。CS=RC2（17）、SCK=RC3（18）、MISO=RC4（23）、MOSI=RC5（24）。
+- TFT：SCK 與 MOSI 共用 RC3、RC5；CS=RD5（28）、DC=RD6（29）、RES=RD7（30）。本組 TFT 與藍牙模組由穩壓器供應 3.3 V。TFT 五路訊號均經電平轉換，CS 獨立控制。
 - HC-05：模組 TXD 經電平轉換接 PIC RC7/RX（26）；PIC RC6/TX（25）經電平轉換接模組 RXD。沿用已實測的 HC-05 轉接板接法，UART 9600 baud、8N1。
-- RB0～RB2（33～35）是低電位按下的三顆功能鍵；RC0（15）是返回／暫停鍵。MCLR（1）以 10 kΩ 上拉至 5 V。
+- RB0～RB2（33～35）是低電位按下的三顆功能鍵；RC0（15）是返回／暫停鍵。RC0 和 MCLR（1）各以 10 kΩ 上拉至 5 V。
 
 - 遊戲：MAX4466 OUT=RA0（2）；RA1（3）、RA2（4）目前不使用。
 
